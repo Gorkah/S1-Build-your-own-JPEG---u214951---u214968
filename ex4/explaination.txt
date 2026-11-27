@@ -1,0 +1,2 @@
+For default it uses bicubic algorithm, its a good algorithm because cost/efficiency is good and produces good quality images and smooth.
+Also exists neighbor algorithm that is the fastest but produces worst quality images.
