@@ -1,0 +1,9 @@
+4:4:4  Full size 4,7mb
+4:2:2  3,1mb 66,66% of the total size
+4:2:0  2,4mb 50% of the total size
+4:1:1  2,4mb 50% of the total size
+
+The main different between the original picture mamut.png, lumba_blur.png and chroma_blur.png is the colors in the chroma
+seems a little bit blurrier than the original picture and lumablur lose a lot of nitidez and contorns.
+So in conclusion we can say that the humans are more sensitive to changes in luminance than in chrominance, and JPEG codecs exploit
+that human vulnerability to reduce file size.
