@@ -26,6 +26,8 @@ class ColorTranslation:
         "-frames:v", "1",
         output_path
     ], check=True)
+    def zizag(self, matrix):
+        result = []
     
 if __name__ == "__main__":
 
