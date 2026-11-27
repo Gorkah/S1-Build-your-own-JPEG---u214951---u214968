@@ -1,11 +1,10 @@
 import numpy as np
-ex2
 class ColorTranslation:
     def rgb_to_yub(self, rgb):
         #array filled empty with the shape of rgb entry
         yub = np.empty(rgb.shape)
         #formula from t1 slides page 46, those are the bt601 standard values
-        yub[0] = 0.257 * rgb[0] + 0.504 * rgb[1] + 0.08 * rgb[2] + 16
+        yub[0] = 0.257 * rgb[0] + 0.504 * rgb[1] + 0.098 * rgb[2] + 16
         yub[1] = -0.148 * rgb[0] - 0.291 * rgb[1] + 0.439 * rgb[2] + 128
         yub[2] = 0.439 * rgb[0] - 0.368 * rgb[1] - 0.071 * rgb[2] + 128
         return yub
