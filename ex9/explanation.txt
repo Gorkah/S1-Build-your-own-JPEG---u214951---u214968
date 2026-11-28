@@ -1,0 +1,5 @@
+Why is the whole world still using JPEG?
+Althought JPEG2000 offers better image quality and compression, it has not replaced JPEG, because as you said in class
+the best technical solution doesnt always become the most popular standard. JPEG was alredy adopted by the industry 
+and switching would require additional development costs and compatibility issues. As discussed in class, in a capitalist
+and globalized society, economic interests and market adoption often have a greater influence on the success of a codec than its technical superiority.
