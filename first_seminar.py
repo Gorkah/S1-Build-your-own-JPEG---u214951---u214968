@@ -1,5 +1,7 @@
 import numpy as np
 import subprocess
+import numpy as np
+from scipy.fft import dct, idct
 
 class ColorTranslation:
     def rgb_to_yuv(self, rgb):
@@ -79,6 +81,96 @@ class ColorTranslation:
     # Answer: Because it groups low-frequency DCT coefficients first and high-frequency coefficients at the end, 
     # making run-length encoding more efficient and improving JPEG compression.
 
+
+class JPEGBlockCodec:
+
+    # Standard JPEG luminance quantization table
+    QY = np.array([
+        [16, 11, 10, 16, 24, 40, 51, 61],
+        [12, 12, 14, 19, 26, 58, 60, 55],
+        [14, 13, 16, 24, 40, 57, 69, 56],
+        [14, 17, 22, 29, 51, 87, 80, 62],
+        [18, 22, 37, 56, 68, 109, 103, 77],
+        [24, 35, 55, 64, 81, 104, 113, 92],
+        [49, 64, 78, 87, 103, 121, 120, 101],
+        [72, 92, 95, 98, 112, 100, 103, 99]
+    ])
+
+    def __init__(self, quality=50):
+        if not 1 <= quality <= 100:
+            raise ValueError("Quality must be between 1 and 100")
+
+        self.quality = quality
+        self.Q = self.get_quantization_table(quality)
+
+    # Calculate the quantization table for a given quality
+    def get_quantization_table(self, quality):
+
+        if quality < 50:
+            scale = 5000 / quality
+        else:
+            scale = 200 - 2 * quality
+
+        table = np.floor((self.QY * scale + 50) / 100)
+
+        return np.clip(table, 1, 255)
+
+    # Apply 2D DCT-II
+    def dct_2d(self, block):
+
+        if block.shape != (8, 8):
+            raise ValueError("Block must be 8x8")
+
+        # Level shift
+        block = block.astype(float) - 128
+
+        # Apply DCT-II on both axes
+        coefficients = dct(dct(block, axis=0, type=2, norm='ortho'),
+                           axis=1, type=2, norm='ortho')
+
+        return coefficients
+
+    # Apply inverse 2D DCT
+    def idct_2d(self, coefficients):
+
+        block = idct(idct(coefficients, axis=0, type=2, norm='ortho'),
+                     axis=1, type=2, norm='ortho')
+
+        # Undo level shift
+        block = block + 128
+
+        return np.clip(block, 0, 255)
+
+    # Quantization
+    def quantize(self, coefficients):
+
+        return np.round(coefficients / self.Q)
+
+    # Inverse quantization
+    def inverse_quantize(self, quantized):
+
+        return quantized * self.Q
+
+    # Encode an 8x8 block
+    def encode(self, block):
+
+        coefficients = self.dct_2d(block)
+        quantized = self.quantize(coefficients)
+
+        return quantized
+
+    # Decode an encoded block
+    def decode(self, quantized):
+
+        coefficients = self.inverse_quantize(quantized)
+        reconstructed = self.idct_2d(coefficients)
+
+        return reconstructed
+
+    # Question: Show what happens to the high-frequency coefficients when the quality goes down
+    # Answer: As the quality factor decreases, quantization becomes more aggressive, reducing the magnitude and precision of DCT coefficients. 
+    # High-frequency coefficients are particularly affected because their quantization table values are larger.
+
     
 if __name__ == "__main__":
 
@@ -107,3 +199,43 @@ if __name__ == "__main__":
 
     print("Recovered matrix:")
     print(recovered_matrix)
+
+    import matplotlib.pyplot as plt
+
+    # Example 8x8 image block
+    block = np.array([
+        [255, 0, 255, 0, 255, 0, 255, 0],
+        [0, 255, 0, 255, 0, 255, 0, 255],
+        [255, 0, 255, 0, 255, 0, 255, 0],
+        [0, 255, 0, 255, 0, 255, 0, 255],
+        [255, 0, 255, 0, 255, 0, 255, 0],
+        [0, 255, 0, 255, 0, 255, 0, 255],
+        [255, 0, 255, 0, 255, 0, 255, 0],
+        [0, 255, 0, 255, 0, 255, 0, 255]
+    ], dtype=float)
+
+    qualities = [90, 50, 10]
+
+    fig, axes = plt.subplots(1, 3, figsize=(13, 4))
+
+    for ax, quality in zip(axes, qualities):
+
+        codec = JPEGBlockCodec(quality)
+
+        encoded = codec.encode(block)
+
+        ax.imshow(encoded, cmap="coolwarm")
+        ax.set_title(f"Quality = {quality}")
+        ax.set_xlabel("Horizontal frequency")
+        ax.set_ylabel("Vertical frequency")
+
+        # Count non-zero high-frequency coefficients
+        high_freq = encoded[4:, 4:]
+        nonzero = np.count_nonzero(high_freq)
+
+        print(f"Quality {quality}:")
+        print(f"Non-zero high-frequency coefficients: {nonzero}/16")
+        print()
+
+    plt.tight_layout()
+    plt.show()
