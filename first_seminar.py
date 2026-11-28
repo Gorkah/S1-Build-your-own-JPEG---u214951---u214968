@@ -2,6 +2,9 @@ import numpy as np
 import subprocess
 import numpy as np
 from scipy.fft import dct, idct
+from PIL import Image
+import math
+import os
 
 class ColorTranslation:
     def rgb_to_yuv(self, rgb):
@@ -208,6 +211,138 @@ class RunLengthEncoding:
 
         return result
 
+
+class JPEGImageCodec:
+
+    def __init__(self, quality=50):
+        self.translator = ColorTranslation()
+        self.jpeg = JPEGBlockCodec(quality)
+        self.rle = RunLengthEncoding()
+
+    # Divide image into 8x8 blocks
+    def split_blocks(self, image):
+
+        height, width = image.shape
+
+        # Calculate padding needed
+        pad_h = (8 - height % 8) % 8
+        pad_w = (8 - width % 8) % 8
+
+        # Extend borders to obtain multiples of 8
+        padded = np.pad(
+            image,
+            ((0, pad_h), (0, pad_w)),
+            mode="edge"
+        )
+
+        blocks = []
+
+        for i in range(0, padded.shape[0], 8):
+            for j in range(0, padded.shape[1], 8):
+
+                block = padded[i:i+8, j:j+8]
+                blocks.append(block)
+
+        return blocks, image.shape, padded.shape
+
+    # Reconstruct image from 8x8 blocks
+    def merge_blocks(self, blocks, padded_shape, original_shape):
+
+        height, width = padded_shape
+        image = np.zeros((height, width))
+
+        index = 0
+
+        for i in range(0, height, 8):
+            for j in range(0, width, 8):
+
+                image[i:i+8, j:j+8] = blocks[index]
+                index += 1
+
+        # Remove padding
+        original_h, original_w = original_shape
+
+        return image[:original_h, :original_w]
+
+    # Encode the complete image
+    def encode_image(self, image):
+
+        blocks, original_shape, padded_shape = self.split_blocks(image)
+
+        compressed_blocks = []
+
+        for block in blocks:
+
+            # 1. DCT + Quantization
+            quantized = self.jpeg.encode(block)
+
+            # Convert coefficients to integers
+            quantized = quantized.astype(int)
+
+            # 2. Zigzag
+            zigzag_values = self.translator.zigzag(quantized)
+
+            # 3. Run-Length Encoding
+            encoded = self.rle.encode(zigzag_values)
+
+            compressed_blocks.append(encoded)
+
+        return {
+            "blocks": compressed_blocks,
+            "original_shape": original_shape,
+            "padded_shape": padded_shape
+        }
+
+    # Decode the complete image
+    def decode_image(self, compressed):
+
+        reconstructed_blocks = []
+
+        for encoded in compressed["blocks"]:
+
+            # 1. RLE decoding
+            decoded_values = self.rle.decode(encoded)
+
+            # 2. Inverse zigzag
+            quantized = self.translator.inverse_zigzag(decoded_values)
+
+            # 3. Inverse quantization + IDCT
+            block = self.jpeg.decode(quantized)
+
+            reconstructed_blocks.append(block)
+
+        # Reconstruct complete image
+        image = self.merge_blocks(
+            reconstructed_blocks,
+            compressed["padded_shape"],
+            compressed["original_shape"]
+        )
+
+        return image
+
+    # Count RLE symbols
+    def compressed_size(self, compressed):
+
+        total_pairs = sum(
+            len(block) for block in compressed["blocks"]
+        )
+
+        # Each pair contains a value and a repetition count
+        return total_pairs * 2
+
+    # Calculate PSNR
+    def calculate_psnr(self, original, reconstructed):
+
+        mse = np.mean(
+            (original.astype(float) - reconstructed.astype(float)) ** 2
+        )
+
+        if mse == 0:
+            return float("inf")
+
+        return 10 * np.log10((255 ** 2) / mse)
+
+
     
 if __name__ == "__main__":
 
@@ -300,3 +435,109 @@ if __name__ == "__main__":
 
     print("\nCorrect reconstruction:")
     print(values == decoded)
+
+
+
+    # Load original image in grayscale
+    input_path = "ex4/mamut.png"
+
+    original = np.array(
+        Image.open(input_path).convert("L")
+    )
+
+    qualities = [90, 50, 10]
+
+    results = []
+
+    for quality in qualities:
+
+        print(f"\nTesting quality {quality}...")
+
+        codec = JPEGImageCodec(quality)
+
+        # Encode
+        compressed = codec.encode_image(original)
+
+        # Decode
+        reconstructed = codec.decode_image(compressed)
+
+        # Calculate metrics
+        size = codec.compressed_size(compressed)
+        psnr = codec.calculate_psnr(original, reconstructed)
+
+        results.append((quality, size, psnr))
+
+        # Save reconstructed image
+        output = np.clip(reconstructed, 0, 255).astype(np.uint8)
+
+        Image.fromarray(output).save(
+            f"reconstructed_q{quality}.png"
+        )
+
+    # Print results
+    print("\nOUR JPEG IMPLEMENTATION")
+    print("-" * 50)
+    print(f"{'Quality':<12}{'RLE symbols':<18}{'PSNR (dB)':<12}")
+
+    for quality, size, psnr in results:
+        print(f"{quality:<12}{size:<18}{psnr:<12.2f}")
+
+
+    
+    # FFmpeg comparison
+    ffmpeg_output = "ffmpeg_hard.jpg"
+
+    subprocess.run([
+        "ffmpeg",
+        "-y",
+        "-i", input_path,
+        "-vf", "format=gray",
+        "-q:v", "31",
+        "-frames:v", "1",
+        ffmpeg_output
+    ], check=True)
+
+    # Read FFmpeg reconstructed image
+    ffmpeg_image = np.array(
+        Image.open(ffmpeg_output).convert("L")
+    )
+
+    # Calculate FFmpeg PSNR
+    ffmpeg_psnr = JPEGImageCodec(50).calculate_psnr(
+        original,
+        ffmpeg_image
+    )
+
+    # Get actual file size in bytes
+    ffmpeg_size = os.path.getsize(ffmpeg_output)
+
+    print("\nFFMPEG RESULTS")
+    print("-" * 50)
+    print(f"Quality parameter: 31")
+    print(f"File size: {ffmpeg_size} bytes")
+    print(f"PSNR: {ffmpeg_psnr:.2f} dB")
+
+    # Display original and reconstructed images
+    fig, axes = plt.subplots(1, 5, figsize=(18, 5))
+
+    axes[0].imshow(original, cmap="gray")
+    axes[0].set_title("Original")
+
+    for ax, quality in zip(axes[1:4], qualities):
+        reconstructed = np.array(
+            Image.open(f"reconstructed_q{quality}.png")
+        )
+
+        ax.imshow(reconstructed, cmap="gray")
+        ax.set_title(f"Our JPEG Q={quality}")
+
+    axes[4].imshow(ffmpeg_image, cmap="gray")
+    axes[4].set_title("FFmpeg q:v=31")
+
+    for ax in axes:
+        ax.axis("off")
+
+    plt.tight_layout()
+    plt.show()
+
+
