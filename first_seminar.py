@@ -171,6 +171,43 @@ class JPEGBlockCodec:
     # Answer: As the quality factor decreases, quantization becomes more aggressive, reducing the magnitude and precision of DCT coefficients. 
     # High-frequency coefficients are particularly affected because their quantization table values are larger.
 
+class RunLengthEncoding:
+
+    def encode(self, values):
+
+        if len(values) == 0:
+            return []
+
+        result = []
+
+        current_value = values[0]
+        count = 1
+
+        for value in values[1:]:
+
+            if value == current_value:
+                count += 1
+
+            else:
+                result.append((current_value, count))
+
+                current_value = value
+                count = 1
+
+        # Add the last sequence
+        result.append((current_value, count))
+
+        return result
+
+    def decode(self, encoded):
+
+        result = []
+
+        for value, count in encoded:
+            result.extend([value] * count)
+
+        return result
+
     
 if __name__ == "__main__":
 
@@ -239,3 +276,27 @@ if __name__ == "__main__":
 
     plt.tight_layout()
     plt.show()
+
+
+    rle = RunLengthEncoding()
+
+    # Example input
+    values = [15, 3, 0, 0, 0, 2, 0, 0, 5, 0, 0, 0, 0]
+
+    # Encoding
+    encoded = rle.encode(values)
+
+    print("Original:")
+    print(values)
+
+    print("\nEncoded:")
+    print(encoded)
+
+    # Decoding
+    decoded = rle.decode(encoded)
+
+    print("\nDecoded:")
+    print(decoded)
+
+    print("\nCorrect reconstruction:")
+    print(values == decoded)
