@@ -75,6 +75,10 @@ class ColorTranslation:
 
         return matrix
 
+    # Question: Why this order?
+    # Answer: Because it groups low-frequency DCT coefficients first and high-frequency coefficients at the end, 
+    # making run-length encoding more efficient and improving JPEG compression.
+
     
 if __name__ == "__main__":
 
