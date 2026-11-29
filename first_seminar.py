@@ -341,6 +341,44 @@ class JPEGImageCodec:
             return float("inf")
 
         return 10 * np.log10((255 ** 2) / mse)
+    class DWTCodec:
+        def encode(self, image):
+            height, width = image.shape
+            image = np.pad(
+                image.astype(float),
+                ((0, height % 2), (0, width % 2)),
+                mode="edge"
+            )
+            a = image[0::2, 0::2]
+            b = image[0::2, 1::2]
+            c = image[1::2, 0::2]
+            d = image[1::2, 1::2]
+            LL = (a + b + c + d) / 2
+            LH = (a - b + c - d) / 2
+            HL = (a + b - c - d) / 2
+            HH = (a - b - c + d) / 2
+            return {
+                "LL": LL,
+                "LH": LH,
+                "HL": HL,
+                "HH": HH,
+                "original_shape": (height, width)
+            }
+
+        def decode(self, coefficients):
+            LL = coefficients["LL"]
+            LH = coefficients["LH"]
+            HL = coefficients["HL"]
+            HH = coefficients["HH"]
+            height, width = LL.shape
+            image = np.empty((height * 2, width * 2))
+            image[0::2, 0::2] = (LL + LH + HL + HH) / 2
+            image[0::2, 1::2] = (LL - LH + HL - HH) / 2
+            image[1::2, 0::2] = (LL + LH - HL - HH) / 2
+            image[1::2, 1::2] = (LL - LH - HL + HH) / 2
+            original_h, original_w = coefficients["original_shape"]
+            return image[:original_h, :original_w]
+
 
 
     
@@ -540,4 +578,9 @@ if __name__ == "__main__":
     plt.tight_layout()
     plt.show()
 
-
+    #ex9
+    codec = DWTCodec()
+    coefficients = codec.encode(original)
+    reconstructed = codec.decode(coefficients)
+    print("DWT reconstruction correct:",np.allclose(original, reconstructed))
+    codec.show_subbands(coefficients)
