@@ -3,3 +3,34 @@ Althought JPEG2000 offers better image quality and compression, it has not repla
 the best technical solution doesnt always become the most popular standard. JPEG was alredy adopted by the industry 
 and switching would require additional development costs and compatibility issues. As discussed in class, in a capitalist
 and globalized society, economic interests and market adoption often have a greater influence on the success of a codec than its technical superiority.
+
+JPEG vs JPEG2000 at a similar file size
+
+Run these commands from the repository root. FFmpeg 9.0 reproduced the
+committed files byte for byte from the same 1536x1024 grayscale reference.
+
+    ffmpeg -i ex9/original_gray.png -frames:v 1 -c:v mjpeg -q:v 31 ex9/jpeg.jpg
+    ffmpeg -i ex9/original_gray.png -frames:v 1 -c:v jpeg2000 -layer_rates 30 ex9/jpeg2000.jp2
+
+Measure each decoded image against the reference in 8-bit gray.
+
+    for encoded in ex9/jpeg.jpg ex9/jpeg2000.jp2; do
+        for metric in psnr ssim; do
+            ffmpeg -i "$encoded" -i ex9/original_gray.png \
+                -filter_complex "[0:v]format=gray[test];[1:v]format=gray[ref];[test][ref]$metric" \
+                -frames:v 1 -f null -
+        done
+    done
+
+Format       Bytes    PSNR (dB)    SSIM
+JPEG         53667    28.6619      0.803685
+JPEG2000     52765    29.2403      0.847830
+
+JPEG2000 is 902 bytes (1.7%) smaller and scores higher on both metrics for
+this image and these settings.
+
+See comparison-trunk.png and comparison-tusk.png. Each panel shows the
+same 160x160 crop at 2x magnification using nearest-neighbor enlargement.
+JPEG shows square blocks in the trunk and across the sky near the tusk.
+JPEG2000 smooths some of the fine wrinkles and background ridges, while
+preserving the outline of the tusk more clearly in these crops.
