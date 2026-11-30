@@ -1,2 +1,7 @@
 For default it uses bicubic algorithm, its a good algorithm because cost/efficiency is good and produces good quality images and smooth.
 Also exists neighbor algorithm that is the fastest but produces worst quality images.
+
+Both comparison images use an eightfold reduction (1536x1024 to 192x128).
+With flags=bicubic, the result blends nearby pixels and looks smoother.
+With flags=neighbor, FFmpeg samples individual source pixels, so fine
+strands and diagonal edges can appear more jagged.

@@ -8,6 +8,7 @@ import os
 
 class ColorTranslation:
     def rgb_to_yuv(self, rgb):
+        """Convert an RGB triplet or a channel-first array of 0–255 samples."""
         #array filled empty with the shape of rgb entry
         yuv = np.empty(rgb.shape)
         #formula from t1 slides page 46, those are the bt601 standard values
@@ -17,6 +18,8 @@ class ColorTranslation:
         return yuv
     
     def yuv_to_rgb(self, yuv):
+        """Convert a limited-range YCbCr triplet or channel-first array to RGB."""
+        yuv = np.asarray(yuv, dtype=float)
         rgb = np.empty(yuv.shape)
         #formula from t1 slides page 46, those are the bt601 standard values
         rgb[0] = (yuv[0] - 16) * 1.164 + 1.596 * (yuv[2]-128)
@@ -29,7 +32,7 @@ class ColorTranslation:
         "ffmpeg",
         "-y",
         "-i", input_path,
-        "-vf", f"scale=iw/{factor}:ih/{factor}",
+        "-vf", f"scale=iw/{factor}:ih/{factor}:flags={algorithm}",
         "-frames:v", "1",
         output_path
     ], check=True)
@@ -100,14 +103,13 @@ class JPEGBlockCodec:
     ])
 
     def __init__(self, quality=50):
-        if not 1 <= quality <= 100:
-            raise ValueError("Quality must be between 1 and 100")
-
-        self.quality = quality
         self.Q = self.get_quantization_table(quality)
+        self.quality = quality
 
     # Calculate the quantization table for a given quality
     def get_quantization_table(self, quality):
+        if not 1 <= quality <= 100:
+            raise ValueError("Quality must be between 1 and 100")
 
         if quality < 50:
             scale = 5000 / quality
@@ -332,6 +334,8 @@ class JPEGImageCodec:
 
     # Calculate PSNR
     def calculate_psnr(self, original, reconstructed):
+        if original.shape != reconstructed.shape:
+            raise ValueError("PSNR requires images with the same shape")
 
         mse = np.mean(
             (original.astype(float) - reconstructed.astype(float)) ** 2
@@ -343,10 +347,67 @@ class JPEGImageCodec:
         return 10 * np.log10((255 ** 2) / mse)
 
 
-    
+class DWTCodec:
+    def encode(self, image):
+        height, width = image.shape
+        image = np.pad(
+            image.astype(float),
+            ((0, height % 2), (0, width % 2)),
+            mode="edge"
+        )
+        a = image[0::2, 0::2]
+        b = image[0::2, 1::2]
+        c = image[1::2, 0::2]
+        d = image[1::2, 1::2]
+        LL = (a + b + c + d) / 2
+        LH = (a - b + c - d) / 2
+        HL = (a + b - c - d) / 2
+        HH = (a - b - c + d) / 2
+        return {
+            "LL": LL,
+            "LH": LH,
+            "HL": HL,
+            "HH": HH,
+            "original_shape": (height, width)
+        }
+
+    def decode(self, coefficients):
+        LL = coefficients["LL"]
+        LH = coefficients["LH"]
+        HL = coefficients["HL"]
+        HH = coefficients["HH"]
+        height, width = LL.shape
+        image = np.empty((height * 2, width * 2))
+        image[0::2, 0::2] = (LL + LH + HL + HH) / 2
+        image[0::2, 1::2] = (LL - LH + HL - HH) / 2
+        image[1::2, 0::2] = (LL + LH - HL - HH) / 2
+        image[1::2, 1::2] = (LL - LH - HL + HH) / 2
+        original_h, original_w = coefficients["original_shape"]
+        return image[:original_h, :original_w]
+
+    def show_subbands(self, coefficients):
+        import matplotlib.pyplot as plt
+
+        fig, axes = plt.subplots(2, 2, figsize=(9, 6), layout="tight")
+        for ax, band in zip(axes.flat, ("LL", "LH", "HL", "HH")):
+            view = ax.imshow(coefficients[band], cmap="gray")
+            ax.set_title(band)
+            ax.axis("off")
+            fig.colorbar(view, ax=ax, shrink=0.75)
+        plt.show()
+
+
 if __name__ == "__main__":
 
     translator = ColorTranslation()
+
+    # Round trip using the rounded BT.601 coefficients from T1.
+    rgb = np.array([255, 0, 0])
+    yuv = translator.rgb_to_yuv(rgb)
+    recovered_rgb = translator.yuv_to_rgb(yuv)
+    print(f"RGB: {rgb}, YCbCr: {yuv}, recovered RGB: {recovered_rgb}")
+    print(f"Round-trip error: {recovered_rgb - rgb}")
+    print("The rounded coefficients make the two matrices approximate inverses.")
 
     # Resize images
     translator.resize_image("ex4/mamut.png", "half.png", 2)
@@ -461,14 +522,12 @@ if __name__ == "__main__":
         # Decode
         reconstructed = codec.decode_image(compressed)
 
-        # Calculate metrics
+        # Measure the same 8-bit pixels that will be saved.
+        output = np.clip(np.rint(reconstructed), 0, 255).astype(np.uint8)
         size = codec.compressed_size(compressed)
-        psnr = codec.calculate_psnr(original, reconstructed)
+        psnr = codec.calculate_psnr(original, output)
 
         results.append((quality, size, psnr))
-
-        # Save reconstructed image
-        output = np.clip(reconstructed, 0, 255).astype(np.uint8)
 
         Image.fromarray(output).save(
             f"reconstructed_q{quality}.png"
@@ -487,15 +546,18 @@ if __name__ == "__main__":
     # FFmpeg comparison
     ffmpeg_output = "ffmpeg_hard.jpg"
 
+    height, width = original.shape
     subprocess.run([
         "ffmpeg",
         "-y",
-        "-i", input_path,
-        "-vf", "format=gray",
+        "-f", "rawvideo",
+        "-pixel_format", "gray",
+        "-video_size", f"{width}x{height}",
+        "-i", "pipe:0",
         "-q:v", "31",
         "-frames:v", "1",
         ffmpeg_output
-    ], check=True)
+    ], input=original.tobytes(), check=True)
 
     # Read FFmpeg reconstructed image
     ffmpeg_image = np.array(
@@ -516,6 +578,12 @@ if __name__ == "__main__":
     print(f"Quality parameter: 31")
     print(f"File size: {ffmpeg_size} bytes")
     print(f"PSNR: {ffmpeg_psnr:.2f} dB")
+
+    print(f"Mini-JPEG Q={results[-1][0]}: {results[-1][2]:.2f} dB, "
+          f"{results[-1][1]} RLE symbols. "
+          f"FFmpeg q:v=31: {ffmpeg_psnr:.2f} dB, {ffmpeg_size} bytes.")
+    print("PSNR compares the reconstructions. A byte-size ratio requires a "
+          "serialized mini-JPEG stream.")
 
     # Display original and reconstructed images
     fig, axes = plt.subplots(1, 5, figsize=(18, 5))
@@ -540,4 +608,9 @@ if __name__ == "__main__":
     plt.tight_layout()
     plt.show()
 
-
+    #ex9
+    codec = DWTCodec()
+    coefficients = codec.encode(original)
+    reconstructed = codec.decode(coefficients)
+    print("DWT reconstruction correct:",np.allclose(original, reconstructed))
+    codec.show_subbands(coefficients)
