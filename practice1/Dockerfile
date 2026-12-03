@@ -6,7 +6,7 @@ FROM python:3.11-slim
 WORKDIR /app
 
 # Install dependencies used by the four API endpoints.
-RUN pip install --no-cache-dir fastapi uvicorn python-multipart numpy scipy pillow
+RUN pip install --no-cache-dir fastapi uvicorn python-multipart numpy scipy pillow httpx
 
 # Build from the repository root:
 # docker build -f practice1/Dockerfile .

@@ -1,0 +1,2 @@
+We use a HTTP server inside the FFmpeg container to keep both services independent and clearly separated. FastAPI is responsible for handling incoming requests, validating the data and exposing the API endpoints, while the FFmpeg container focuses exclusively on image processing tasks.
+This approach avoids the need for temporary files, shared volumes or additional file management between containers.

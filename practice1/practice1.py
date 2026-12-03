@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import io
 import math
+import os
 import sys
 from pathlib import Path
 from typing import Annotated, Literal
 
 import numpy as np
+import httpx
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -25,6 +27,7 @@ if str(S1_DIR) not in sys.path:
 from services.jpeg_image_codec import JPEGImageCodec  # noqa: E402
 
 app = FastAPI(title="S1 Practice 1 API", version="1.0.0")
+FFMPEG_SERVICE_URL = os.getenv("FFMPEG_SERVICE_URL", "http://ffmpeg:8081")
 
 
 class RGBRequest(BaseModel):
@@ -50,6 +53,20 @@ def _to_png(image: Image.Image) -> bytes:
     return output.getvalue()
 
 
+async def _ffmpeg_transform(path: str, content: bytes, params: dict[str, str]) -> bytes:
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            response = await client.post(
+                f"{FFMPEG_SERVICE_URL}{path}",
+                content=content,
+                params=params,
+            )
+            response.raise_for_status()
+            return response.content
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"FFmpeg service error: {exc}") from exc
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
@@ -73,12 +90,12 @@ async def resize_image(
     factor: Annotated[float, Form(gt=0)] = 2,
     algorithm: Annotated[Literal["bicubic", "neighbor"], Form()] = "bicubic",
 ):
-    image = _read_image(await file.read())
-    width = max(1, round(image.width / factor))
-    height = max(1, round(image.height / factor))
-    resampling = Image.Resampling.NEAREST if algorithm == "neighbor" else Image.Resampling.BICUBIC
-    resized = image.resize((width, height), resampling=resampling)
-    return Response(content=_to_png(resized), media_type="image/png")
+    result = await _ffmpeg_transform(
+        "/resize",
+        await file.read(),
+        {"factor": str(factor), "algorithm": algorithm},
+    )
+    return Response(content=result, media_type="image/png")
 
 
 @app.post("/image/chroma", response_class=Response)
@@ -86,17 +103,12 @@ async def chroma_subsampling(
     file: Annotated[UploadFile, File(...)],
     subsampling: Annotated[Literal["4:4:4", "4:2:2", "4:2:0"], Form()] = "4:4:4",
 ):
-    image = _read_image(await file.read()).convert("RGB")
-    if subsampling == "4:4:4":
-        result = image
-    else:
-        y, cb, cr = image.convert("YCbCr").split()
-        chroma_width = max(1, math.ceil(image.width / 2))
-        chroma_height = image.height if subsampling == "4:2:2" else max(1, math.ceil(image.height / 2))
-        cb = cb.resize((chroma_width, chroma_height), Image.Resampling.BOX).resize(image.size, Image.Resampling.BILINEAR)
-        cr = cr.resize((chroma_width, chroma_height), Image.Resampling.BOX).resize(image.size, Image.Resampling.BILINEAR)
-        result = Image.merge("YCbCr", (y, cb, cr)).convert("RGB")
-    return Response(content=_to_png(result), media_type="image/png")
+    result = await _ffmpeg_transform(
+        "/chroma",
+        await file.read(),
+        {"subsampling": subsampling},
+    )
+    return Response(content=result, media_type="image/png")
 
 
 @app.post("/jpeg/encode")
