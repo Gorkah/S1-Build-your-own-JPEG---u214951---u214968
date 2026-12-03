@@ -1,0 +1,31 @@
+# Prompts and manual fixes
+
+This file records the user prompts that drove the implementation of Practice 1 and the manual corrections made during development.
+
+## Prompt 1 — FastAPI endpoints
+
+> Four endpoints
+>
+> - POST /color/rgb-to-yuv → JSON in, JSON out
+> - POST /image/resize → upload an image, get the resized image back
+> - POST /image/chroma → upload an image, choose 4:4:4 / 4:2:2 / 4:2:0, get it back
+> - POST /jpeg/encode → your mini-JPEG: returns the size and the PSNR
+>
+> Deliver: screenshot of each endpoint working in /docs
+
+## Prompt 2 — Docker Compose
+
+> Use docker-compose to launch both containers and make them interact: the API calls the FFmpeg container. How they talk is your decision. Recommended: a shared volume. Also valid: a tiny HTTP server in the FFmpeg container, a queue… Justify your choice in one paragraph. Deliver: docker compose up working + the paragraph.
+
+## Prompt 3 — JPEG/JPEG2000 battle
+
+> POST /battle — Your JPEG vs JPEG2000 battle from S1 (exercise 9), now as a service. Input: an image + a target file size. Output: JSON with PSNR and SSIM of each codec. Save every prompt in PROMPTS.md, plus what you had to fix by hand. Deliver: endpoint working + PROMPTS.md.
+
+## Manual fixes and decisions
+
+- Fixed Pillow's resize keyword from `resampling` to `resample` after the first `/image/resize` request returned HTTP 500.
+- Changed the Docker build instructions to use the repository root as the build context so both `practice1/` and `S1/services/` are available.
+- Added `python-multipart` for file/form uploads and `httpx` for API-to-FFmpeg HTTP calls.
+- Added a small HTTP adapter in the FFmpeg container because the stock `ffmpeg -version` container did not expose an operation API.
+- Implemented `/battle` as a parameter search: JPEG tries FFmpeg quality values 2–31, while JPEG2000 tries representative `layer_rates`; for each codec, the result closest to `target_size` is selected before calculating PSNR and SSIM against the uploaded reference.
+- Corrected 4:2:0 chroma sizing to halve both chroma width and chroma height.

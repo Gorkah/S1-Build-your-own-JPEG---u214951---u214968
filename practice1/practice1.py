@@ -67,6 +67,20 @@ async def _ffmpeg_transform(path: str, content: bytes, params: dict[str, str]) -
         raise HTTPException(status_code=502, detail=f"FFmpeg service error: {exc}") from exc
 
 
+async def _ffmpeg_json(path: str, content: bytes, params: dict[str, str]) -> dict:
+    try:
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            response = await client.post(
+                f"{FFMPEG_SERVICE_URL}{path}",
+                content=content,
+                params=params,
+            )
+            response.raise_for_status()
+            return response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail=f"FFmpeg service error: {exc}") from exc
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
@@ -130,3 +144,13 @@ async def jpeg_encode(
         "width": int(original.shape[1]),
         "height": int(original.shape[0]),
     }
+
+
+@app.post("/battle")
+async def jpeg_battle(
+    file: Annotated[UploadFile, File(...)],
+    target_size: Annotated[int, Form(gt=0)],
+):
+    content = await file.read()
+    _read_image(content)
+    return await _ffmpeg_json("/battle", content, {"target_size": str(target_size)})
