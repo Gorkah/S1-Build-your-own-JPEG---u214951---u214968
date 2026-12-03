@@ -5,11 +5,13 @@ FROM python:3.11-slim
 # Working directory
 WORKDIR /app
 
-# Install dependencies
-RUN pip install --no-cache-dir fastapi uvicorn
+# Install dependencies used by the four API endpoints.
+RUN pip install --no-cache-dir fastapi uvicorn python-multipart numpy scipy pillow
 
-# Copy application
-COPY practice1.py .
+# Build from the repository root:
+# docker build -f practice1/Dockerfile .
+COPY practice1/practice1.py .
+COPY S1/services ./S1/services
 
 # Expose API port
 EXPOSE 8000
