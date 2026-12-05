@@ -1,5 +1,6 @@
 """Tests de /image/resize y /image/chroma (FFmpeg simulado o caído)."""
 
+import httpx
 import pytest
 
 import practice1
@@ -110,13 +111,34 @@ def test_resize_ffmpeg_down(client, ffmpeg_down, make_png):
         data={"factor": "2"},
     )
     assert response.status_code == 502
+    detail = response.json()["detail"]
+    assert detail == "FFmpeg service unavailable"
+    assert "127.0.0.1" not in detail and "ffmpeg:" not in detail
 
 
 def test_chroma_ffmpeg_down(client, ffmpeg_down, make_png):
-    """Con FFmpeg caído, chroma devuelve 502."""
+    """Con FFmpeg caído, chroma devuelve 502 sin filtrar datos internos."""
     response = client.post(
         "/image/chroma",
         files={"file": ("in.png", make_png(), "image/png")},
         data={"subsampling": "4:2:0"},
     )
     assert response.status_code == 502
+    assert response.json()["detail"] == "FFmpeg service unavailable"
+
+
+def test_upstream_400_is_generic(client, make_png, monkeypatch):
+    """Un 4xx de FFmpeg -> 400 con detalle genérico (sin URL interna)."""
+    async def fake_post(self, url, **kwargs):
+        return httpx.Response(400, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    response = client.post(
+        "/image/resize",
+        files={"file": ("in.png", make_png(), "image/png")},
+        data={"factor": "2"},
+    )
+    assert response.status_code == 400
+    detail = response.json()["detail"]
+    assert detail == "FFmpeg could not process the input"
+    assert "ffmpeg" not in detail and "8081" not in detail

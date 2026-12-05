@@ -55,3 +55,6 @@ def test_battle_ffmpeg_down(client, ffmpeg_down, make_png):
         data={"target_size": "5000"},
     )
     assert response.status_code == 502
+    detail = response.json()["detail"]
+    assert detail == "FFmpeg service unavailable"
+    assert "127.0.0.1" not in detail and "ffmpeg:" not in detail

@@ -8,6 +8,7 @@ import re
 import tempfile
 from urllib.parse import parse_qs, urlparse
 import subprocess
+import sys
 import tempfile
 
 
@@ -302,7 +303,8 @@ class FFmpegHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(output)
         except (ValueError, subprocess.SubprocessError) as exc:
-            self.send_error(400, str(exc))
+            print(f"[ffmpeg] error: {exc}", file=sys.stderr)
+            self.send_error(400, "Invalid input")
 
     def log_message(self, format, *args):
         print(f"[ffmpeg] {format % args}")

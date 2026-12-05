@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import logging
 import math
 import os
 import sys
@@ -27,6 +28,7 @@ if str(S1_DIR) not in sys.path:
 from services.jpeg_image_codec import JPEGImageCodec  # noqa: E402
 
 app = FastAPI(title="S1 Practice 1 API", version="1.0.0")
+logger = logging.getLogger(__name__)
 FFMPEG_SERVICE_URL = os.getenv("FFMPEG_SERVICE_URL", "http://ffmpeg:8081")
 VIDEO_NAME = "bbb_sunflower_1080p_30fps_normal.mp4"
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -85,8 +87,14 @@ async def _ffmpeg_transform(path: str, content: bytes, params: dict[str, str]) -
             )
             response.raise_for_status()
             return response.content
+    except httpx.HTTPStatusError as exc:
+        logger.warning("FFmpeg %s rejected the request: %s", path, exc)
+        if exc.response.status_code < 500:
+            raise HTTPException(status_code=400, detail="FFmpeg could not process the input") from exc
+        raise HTTPException(status_code=502, detail="FFmpeg service unavailable") from exc
     except httpx.HTTPError as exc:
-        raise HTTPException(status_code=502, detail=f"FFmpeg service error: {exc}") from exc
+        logger.warning("FFmpeg %s failed: %s", path, exc)
+        raise HTTPException(status_code=502, detail="FFmpeg service unavailable") from exc
 
 
 async def _ffmpeg_json(path: str, content: bytes, params: dict[str, str]) -> dict:
@@ -99,8 +107,14 @@ async def _ffmpeg_json(path: str, content: bytes, params: dict[str, str]) -> dic
             )
             response.raise_for_status()
             return response.json()
+    except httpx.HTTPStatusError as exc:
+        logger.warning("FFmpeg %s rejected the request: %s", path, exc)
+        if exc.response.status_code < 500:
+            raise HTTPException(status_code=400, detail="FFmpeg could not process the input") from exc
+        raise HTTPException(status_code=502, detail="FFmpeg service unavailable") from exc
     except (httpx.HTTPError, ValueError) as exc:
-        raise HTTPException(status_code=502, detail=f"FFmpeg service error: {exc}") from exc
+        logger.warning("FFmpeg %s failed: %s", path, exc)
+        raise HTTPException(status_code=502, detail="FFmpeg service unavailable") from exc
 
 
 @app.get("/health")
