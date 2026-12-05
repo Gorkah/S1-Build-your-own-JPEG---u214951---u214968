@@ -34,13 +34,3 @@ This file records the user prompts that drove the implementation of Practice 1 a
     3. Simules el contenedor de FFmpeg con monkeypatch para que los tests funcionen sin él.
     4. Pruebes casos correctos y también errores (valores fuera de rango, archivo que no es imagen...).
     5. La cobertura sea de al menos el 70%.
- 
-Explícame brevemente qué comprueba cada test.
-## Manual fixes and decisions
-
-- Fixed Pillow's resize keyword from `resampling` to `resample` after the first `/image/resize` request returned HTTP 500.
-- Changed the Docker build instructions to use the repository root as the build context so both `practice1/` and `S1/services/` are available.
-- Added `python-multipart` for file/form uploads and `httpx` for API-to-FFmpeg HTTP calls.
-- Added a small HTTP adapter in the FFmpeg container because the stock `ffmpeg -version` container did not expose an operation API.
-- Implemented `/battle` as a parameter search: JPEG tries FFmpeg quality values 2–31, while JPEG2000 tries representative `layer_rates`; for each codec, the result closest to `target_size` is selected before calculating PSNR and SSIM against the uploaded reference.
-- Corrected 4:2:0 chroma sizing to halve both chroma width and chroma height.
