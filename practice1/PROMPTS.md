@@ -34,3 +34,19 @@ This file records the user prompts that drove the implementation of Practice 1 a
     3. Simules el contenedor de FFmpeg con monkeypatch para que los tests funcionen sin él.
     4. Pruebes casos correctos y también errores (valores fuera de rango, archivo que no es imagen...).
     5. La cobertura sea de al menos el 70%.
+
+# Prompt 9 - review
+Ejercicio 9 – Revisión de la infraestructura.
+
+Te paso mis dos Dockerfiles (practice1/Dockerfile y practice1/ffmpeg/Dockerfile)
+y mi practice1/docker-compose.yml.
+
+Revísalos y dime qué mejorarías en estos puntos:
+
+Tamaño de las imágenes.
+Si los contenedores se ejecutan como root.
+Caché de capas (orden de las instrucciones, requirements.txt...).
+Secretos o datos que no deberían estar dentro de la imagen.
+Cualquier otra mala práctica que veas.
+Para cada sugerencia explica el problema, cómo se arregla y qué gano.
+No cambies nada todavía, solo dame la lista en formato tabla listo para poner si lo aprobamos y rechazamos y la justificación.
