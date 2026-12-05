@@ -51,6 +51,8 @@ def _read_image(content: bytes) -> Image.Image:
         image = Image.open(io.BytesIO(content))
         image.load()
         return image
+    except Image.DecompressionBombError as exc:
+        raise HTTPException(status_code=413, detail="Image too large") from exc
     except (OSError, ValueError) as exc:
         raise HTTPException(status_code=400, detail="The uploaded file is not a valid image") from exc
 

@@ -1,5 +1,7 @@
 """Tests de /jpeg/encode con el códec real de S1 (sin mocks)."""
 
+import practice1
+
 
 def _encode(client, png, quality):
     return client.post(
@@ -38,6 +40,28 @@ def test_non_image_rejected(client):
         data={"quality": "50"},
     )
     assert response.status_code == 400
+
+
+def test_bomb_returns_413(client, make_png, monkeypatch):
+    """Imagen por encima de MAX_IMAGE_PIXELS -> 413 (DecompressionBombError)."""
+    monkeypatch.setattr(practice1.Image, "MAX_IMAGE_PIXELS", 100)
+    response = client.post(
+        "/jpeg/encode",
+        files={"file": ("in.png", make_png(32, 32), "image/png")},
+        data={"quality": "50"},
+    )
+    assert response.status_code == 413
+
+
+def test_battle_bomb_returns_413(client, make_png, monkeypatch):
+    """La misma bomba en /battle -> 413."""
+    monkeypatch.setattr(practice1.Image, "MAX_IMAGE_PIXELS", 100)
+    response = client.post(
+        "/battle",
+        files={"file": ("in.png", make_png(32, 32), "image/png")},
+        data={"target_size": "5000"},
+    )
+    assert response.status_code == 413
 
 
 def test_quality_out_of_range(client, make_png):
