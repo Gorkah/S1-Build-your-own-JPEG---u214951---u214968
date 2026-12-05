@@ -78,3 +78,7 @@ Para cada ataque:
 No arregles nada todavía. Dame el resultado en una tabla con las columnas en AI_ATTACKS.md crealo en caso que no exista:
 ataque | ¿ha funcionado? | arreglo propuesto | ¿se implementa? | justificación
 las dos ultimas columnas libres para que elijamos si implementar o no el arreglo y la justificación
+
+
+
+-Cuando pusimos en ia_attack.md nuestro resultado. Apuntamos a ese md pidiendole a la IA que hiciera un commit por cada fix. 
