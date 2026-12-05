@@ -178,3 +178,20 @@ async def change_video_resolution(
         media_type="video/mp4",
         headers={"Content-Disposition": f'inline; filename="bbb_{width}x{height}.mp4"'},
     )
+
+
+@app.post("/video/chroma", response_class=Response)
+async def change_video_chroma(
+    subsampling: Annotated[Literal["4:4:4", "4:2:2", "4:2:0"], Form()],
+):
+    result = await _ffmpeg_transform(
+        "/video-chroma",
+        VIDEO_PATH.read_bytes(),
+        {"subsampling": subsampling},
+    )
+    safe_name = subsampling.replace(":", "-")
+    return Response(
+        content=result,
+        media_type="video/mp4",
+        headers={"Content-Disposition": f'inline; filename="bbb_{safe_name}.mp4"'},
+    )

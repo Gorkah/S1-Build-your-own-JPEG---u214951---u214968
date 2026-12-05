@@ -8,6 +8,7 @@ import re
 import tempfile
 from urllib.parse import parse_qs, urlparse
 import subprocess
+import tempfile
 
 
 def run_ffmpeg(content: bytes, filters: str) -> bytes:
@@ -23,14 +24,44 @@ def run_ffmpeg(content: bytes, filters: str) -> bytes:
 
 
 def run_video_resolution(content: bytes, width: int, height: int) -> bytes:
-    command = [
-        "ffmpeg", "-hide_banner", "-loglevel", "error",
-        "-i", "pipe:0", "-vf", f"scale={width}:{height}:flags=lanczos",
-        "-c:v", "libx264", "-preset", "fast", "-crf", "23",
-        "-c:a", "aac", "-movflags", "frag_keyframe+empty_moov",
-        "-f", "mp4", "pipe:1",
-    ]
-    completed = subprocess.run(command, input=content, capture_output=True, check=False)
+    source = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
+    try:
+        source.write(content)
+        source.close()
+        command = [
+            "ffmpeg", "-hide_banner", "-loglevel", "error",
+            "-i", source.name, "-vf", f"scale={width}:{height}:flags=lanczos",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "23",
+            "-c:a", "aac", "-movflags", "frag_keyframe+empty_moov",
+            "-f", "mp4", "pipe:1",
+        ]
+        completed = subprocess.run(command, capture_output=True, check=False)
+    finally:
+        os.unlink(source.name)
+    if completed.returncode != 0:
+        raise ValueError(completed.stderr.decode(errors="replace"))
+    return completed.stdout
+
+
+def run_video_chroma(content: bytes, subsampling: str) -> bytes:
+    pixel_formats = {"4:4:4": "yuv444p", "4:2:2": "yuv422p", "4:2:0": "yuv420p"}
+    pixel_format = pixel_formats.get(subsampling)
+    if pixel_format is None:
+        raise ValueError("Invalid video chroma subsampling")
+    source = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
+    try:
+        source.write(content)
+        source.close()
+        command = [
+            "ffmpeg", "-hide_banner", "-loglevel", "error",
+            "-i", source.name, "-vf", f"format={pixel_format}",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "23",
+            "-pix_fmt", pixel_format, "-c:a", "aac",
+            "-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "pipe:1",
+        ]
+        completed = subprocess.run(command, capture_output=True, check=False)
+    finally:
+        os.unlink(source.name)
     if completed.returncode != 0:
         raise ValueError(completed.stderr.decode(errors="replace"))
     return completed.stdout
@@ -143,6 +174,9 @@ class FFmpegHandler(BaseHTTPRequestHandler):
                 if not (1 <= width <= 3840 and 1 <= height <= 2160):
                     raise ValueError("Invalid video resolution")
                 output = run_video_resolution(content, width, height)
+                content_type = "video/mp4"
+            elif parsed.path == "/video-chroma":
+                output = run_video_chroma(content, values.get("subsampling", ""))
                 content_type = "video/mp4"
             else:
                 self.send_error(404)
