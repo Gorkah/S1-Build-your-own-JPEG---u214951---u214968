@@ -14,7 +14,7 @@ import numpy as np
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from PIL import Image
 
 S1_DIR = next(
@@ -43,7 +43,22 @@ VIDEO_PATH = next(
 
 
 class RGBRequest(BaseModel):
-    rgb: list[float] = Field(..., min_length=3, max_length=3)
+    rgb: list[Annotated[float, Field(ge=0, le=255, allow_inf_nan=False)]] = Field(
+        ..., min_length=3, max_length=3
+    )
+
+    @field_validator("rgb", mode="before")
+    @classmethod
+    def _finite_channels(cls, value):
+        # Field constraints reject NaN/inf too, but their 422 payload embeds the
+        # offending input and can't be JSON-serialized -> raise HTTPException first.
+        if isinstance(value, list) and any(
+            not isinstance(v, (int, float)) or not math.isfinite(v) for v in value
+        ):
+            raise HTTPException(
+                status_code=422, detail="RGB values must be finite numbers between 0 and 255"
+            )
+        return value
 
 
 class RGBResponse(BaseModel):
@@ -124,8 +139,6 @@ def health():
 
 @app.post("/color/rgb-to-yuv", response_model=RGBResponse)
 def rgb_to_yuv(payload: RGBRequest):
-    if any(channel < 0 or channel > 255 for channel in payload.rgb):
-        raise HTTPException(status_code=422, detail="RGB values must be between 0 and 255")
     r, g, b = payload.rgb
     return {"yuv": [
         0.257 * r + 0.504 * g + 0.098 * b + 16,

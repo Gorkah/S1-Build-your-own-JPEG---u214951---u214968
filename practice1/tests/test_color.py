@@ -29,6 +29,16 @@ def test_negative_value_rejected(client):
     assert response.status_code == 422
 
 
+def test_nan_rejected(client):
+    """NaN cuela por el chequeo manual -> ahora pydantic lo rechaza con 422."""
+    response = client.post(
+        "/color/rgb-to-yuv",
+        content=b'{"rgb":[NaN,0,0]}',
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 422
+
+
 def test_wrong_length_rejected(client):
     """Menos de 3 componentes devuelve 422."""
     response = client.post("/color/rgb-to-yuv", json={"rgb": [0, 0]})
