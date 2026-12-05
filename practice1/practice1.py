@@ -185,7 +185,7 @@ async def jpeg_encode(
     reconstructed = codec.decode_image(compressed)
     saved_pixels = np.clip(np.rint(reconstructed), 0, 255).astype(np.uint8)
     mse = np.mean((original.astype(float) - saved_pixels.astype(float)) ** 2)
-    psnr = float("inf") if mse == 0 else float(10 * np.log10((255 ** 2) / mse))
+    psnr = None if mse == 0 else float(10 * np.log10((255 ** 2) / mse))
     return {
         "quality": quality,
         "size": codec.compressed_size(compressed),

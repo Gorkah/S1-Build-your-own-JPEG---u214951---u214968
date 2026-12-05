@@ -1,5 +1,10 @@
 """Tests de /jpeg/encode con el códec real de S1 (sin mocks)."""
 
+import io
+
+import numpy as np
+from PIL import Image
+
 import practice1
 
 
@@ -51,6 +56,15 @@ def test_bomb_returns_413(client, make_png, monkeypatch):
         data={"quality": "50"},
     )
     assert response.status_code == 413
+
+
+def test_lossless_image_psnr_null(client):
+    """Imagen uniforme -> 200 con psnr null (antes: 500 por inf no serializable)."""
+    buf = io.BytesIO()
+    Image.fromarray(np.full((64, 64), 100, np.uint8)).save(buf, format="PNG")
+    response = _encode(client, buf.getvalue(), 50)
+    assert response.status_code == 200
+    assert response.json()["psnr"] is None
 
 
 def test_too_many_pixels_returns_413(client, make_png, monkeypatch):
