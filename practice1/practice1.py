@@ -137,7 +137,7 @@ def rgb_to_yuv(payload: RGBRequest):
 @app.post("/image/resize", response_class=Response)
 async def resize_image(
     file: Annotated[UploadFile, File(...)],
-    factor: Annotated[float, Form(gt=0)] = 2,
+    factor: Annotated[float, Form(ge=0.5, le=64, allow_inf_nan=False)] = 2,
     algorithm: Annotated[Literal["bicubic", "neighbor"], Form()] = "bicubic",
 ):
     result = await _ffmpeg_transform(

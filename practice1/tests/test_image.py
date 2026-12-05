@@ -28,14 +28,25 @@ def test_resize_invalid_algorithm(client, make_png):
     assert response.status_code == 422
 
 
-def test_resize_factor_zero(client, make_png):
-    """factor <= 0 -> 422."""
+@pytest.mark.parametrize("factor", ["0", "-1", "0.0001", "100", "1e308", "inf", "nan"])
+def test_resize_factor_out_of_range(client, make_png, factor):
+    """factor fuera de [0.5, 64] o no finito -> 422."""
     response = client.post(
         "/image/resize",
         files={"file": ("in.png", make_png(), "image/png")},
-        data={"factor": "0"},
+        data={"factor": factor},
     )
     assert response.status_code == 422
+
+
+def test_resize_factor_min_boundary(client, fake_ffmpeg, make_png):
+    """factor=0.5 (límite inferior) -> 200."""
+    response = client.post(
+        "/image/resize",
+        files={"file": ("in.png", make_png(), "image/png")},
+        data={"factor": "0.5"},
+    )
+    assert response.status_code == 200
 
 
 def test_resize_missing_file(client):
