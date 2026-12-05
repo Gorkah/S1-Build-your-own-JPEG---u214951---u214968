@@ -37,4 +37,14 @@ Leyenda de «¿Ha funcionado?»: **Sí** = la API se rompió (500, cuelgue, DoS,
 
 ## Commits de los arreglos
 
-_Pendiente_
+| Ataques | Commit | Arreglo | Resultado al repetir el ataque |
+|---|---|---|---|
+| #3, #4, #7 | [32eada4](https://github.com/Gorkah/S1-Build-your-own-JPEG---u214951---u214968/commit/32eada4) | Capturar `DecompressionBombError` → 413 | 413 en 18 ms (antes 500) |
+| #2, #5 | [0b50bec](https://github.com/Gorkah/S1-Build-your-own-JPEG---u214951---u214968/commit/0b50bec) | Máx. 20 MB de subida y 4096×4096 píxeles; la imagen se valida antes de procesarla o reenviarla | 200 MB → 413 en 0,7 s; 11000² → 413 en 10 ms y `/health` sigue OK (antes DoS de >150 s) |
+| #9, #16 | [e406dee](https://github.com/Gorkah/S1-Build-your-own-JPEG---u214951---u214968/commit/e406dee) | Mensajes de error genéricos; `server.py` responde "Invalid input" en una línea y guarda el detalle en su log | 400 sin stderr ni URL interna |
+| #12, #13 | [7fd6cac](https://github.com/Gorkah/S1-Build-your-own-JPEG---u214951---u214968/commit/7fd6cac) | `factor` entre 0.5 y 64, sin inf/nan | `factor=inf` → 422 |
+| #17 | [9a89981](https://github.com/Gorkah/S1-Build-your-own-JPEG---u214951---u214968/commit/9a89981) | Rechazar canales RGB NaN/inf | `{"rgb":[NaN,0,0]}` → 422 |
+| #18 | [46d205f](https://github.com/Gorkah/S1-Build-your-own-JPEG---u214951---u214968/commit/46d205f) | `psnr: null` cuando la imagen no tiene pérdida | Imagen uniforme → 200 con `psnr: null` |
+| #11 | [68449e5](https://github.com/Gorkah/S1-Build-your-own-JPEG---u214951---u214968/commit/68449e5) | Máx. 4 trabajos de ffmpeg a la vez; si está lleno, 503 inmediato | 100 `/battle` → 4×200 + 96×503 en 10,5 s (antes 100×502 en 120 s) |
+
+Todos los arreglos tienen su test en `practice1/tests/` (51 tests, 92% de cobertura, también dentro de Docker).
