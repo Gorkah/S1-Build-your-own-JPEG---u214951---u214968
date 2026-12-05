@@ -28,6 +28,13 @@ from services.jpeg_image_codec import JPEGImageCodec  # noqa: E402
 
 app = FastAPI(title="S1 Practice 1 API", version="1.0.0")
 FFMPEG_SERVICE_URL = os.getenv("FFMPEG_SERVICE_URL", "http://ffmpeg:8081")
+VIDEO_NAME = "bbb_sunflower_1080p_30fps_normal.mp4"
+VIDEO_PATH = next(
+    candidate for candidate in (
+        Path(__file__).resolve().parent / "S2" / VIDEO_NAME,
+        Path(__file__).resolve().parents[1] / "S2" / VIDEO_NAME,
+    ) if candidate.exists()
+)
 
 
 class RGBRequest(BaseModel):
@@ -154,3 +161,20 @@ async def jpeg_battle(
     content = await file.read()
     _read_image(content)
     return await _ffmpeg_json("/battle", content, {"target_size": str(target_size)})
+
+
+@app.post("/video/resolution", response_class=Response)
+async def change_video_resolution(
+    width: Annotated[int, Form(gt=0, le=3840)],
+    height: Annotated[int, Form(gt=0, le=2160)],
+):
+    result = await _ffmpeg_transform(
+        "/resolution",
+        VIDEO_PATH.read_bytes(),
+        {"width": str(width), "height": str(height)},
+    )
+    return Response(
+        content=result,
+        media_type="video/mp4",
+        headers={"Content-Disposition": f'inline; filename="bbb_{width}x{height}.mp4"'},
+    )

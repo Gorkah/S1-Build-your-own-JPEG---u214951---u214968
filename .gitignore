@@ -1,0 +1,9 @@
+# Large source videos used by S2 exercises
+/S2/*.mp4
+
+# Python-generated files
+__pycache__/
+*.py[cod]
+
+# Local test/build output
+.pytest_cache/

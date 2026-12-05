@@ -22,6 +22,20 @@ def run_ffmpeg(content: bytes, filters: str) -> bytes:
     return completed.stdout
 
 
+def run_video_resolution(content: bytes, width: int, height: int) -> bytes:
+    command = [
+        "ffmpeg", "-hide_banner", "-loglevel", "error",
+        "-i", "pipe:0", "-vf", f"scale={width}:{height}:flags=lanczos",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "23",
+        "-c:a", "aac", "-movflags", "frag_keyframe+empty_moov",
+        "-f", "mp4", "pipe:1",
+    ]
+    completed = subprocess.run(command, input=content, capture_output=True, check=False)
+    if completed.returncode != 0:
+        raise ValueError(completed.stderr.decode(errors="replace"))
+    return completed.stdout
+
+
 def encode_to_file(source: str, destination: str, codec: str, parameter: str) -> None:
     if codec == "jpeg":
         command = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", source,
@@ -102,6 +116,7 @@ class FFmpegHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         content = self.rfile.read(length)
         try:
+            content_type = "image/png"
             if parsed.path == "/resize":
                 factor = float(values.get("factor", "2"))
                 algorithm = values.get("algorithm", "bicubic")
@@ -122,11 +137,18 @@ class FFmpegHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(output)
                 return
+            elif parsed.path == "/resolution":
+                width = int(values.get("width", "0"))
+                height = int(values.get("height", "0"))
+                if not (1 <= width <= 3840 and 1 <= height <= 2160):
+                    raise ValueError("Invalid video resolution")
+                output = run_video_resolution(content, width, height)
+                content_type = "video/mp4"
             else:
                 self.send_error(404)
                 return
             self.send_response(200)
-            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(output)))
             self.end_headers()
             self.wfile.write(output)

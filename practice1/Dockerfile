@@ -12,6 +12,7 @@ RUN pip install --no-cache-dir fastapi uvicorn python-multipart numpy scipy pill
 # docker build -f practice1/Dockerfile .
 COPY practice1/practice1.py .
 COPY S1/services ./S1/services
+COPY S2/bbb_sunflower_1080p_30fps_normal.mp4 ./S2/bbb_sunflower_1080p_30fps_normal.mp4
 
 # Expose API port
 EXPOSE 8000
