@@ -30,10 +30,11 @@ app = FastAPI(title="S1 Practice 1 API", version="1.0.0")
 FFMPEG_SERVICE_URL = os.getenv("FFMPEG_SERVICE_URL", "http://ffmpeg:8081")
 VIDEO_NAME = "bbb_sunflower_1080p_30fps_normal.mp4"
 VIDEO_PATH = next(
-    candidate for candidate in (
+    (candidate for candidate in (
         Path(__file__).resolve().parent / "S2" / VIDEO_NAME,
         Path(__file__).resolve().parents[1] / "S2" / VIDEO_NAME,
-    ) if candidate.exists()
+    ) if candidate.exists()),
+    None,
 )
 
 
@@ -168,6 +169,8 @@ async def change_video_resolution(
     width: Annotated[int, Form(gt=0, le=3840)],
     height: Annotated[int, Form(gt=0, le=2160)],
 ):
+    if VIDEO_PATH is None:
+        raise HTTPException(status_code=503, detail="Video file not available")
     result = await _ffmpeg_transform(
         "/resolution",
         VIDEO_PATH.read_bytes(),
@@ -184,6 +187,8 @@ async def change_video_resolution(
 async def change_video_chroma(
     subsampling: Annotated[Literal["4:4:4", "4:2:2", "4:2:0"], Form()],
 ):
+    if VIDEO_PATH is None:
+        raise HTTPException(status_code=503, detail="Video file not available")
     result = await _ffmpeg_transform(
         "/video-chroma",
         VIDEO_PATH.read_bytes(),
@@ -209,6 +214,8 @@ async def video_tracks(file: Annotated[UploadFile, File(...)]):
 
 @app.post("/video/bbb-container", response_class=Response)
 async def bbb_container():
+    if VIDEO_PATH is None:
+        raise HTTPException(status_code=503, detail="Video file not available")
     result = await _ffmpeg_transform("/bbb-package", VIDEO_PATH.read_bytes(), {})
     return Response(
         content=result,

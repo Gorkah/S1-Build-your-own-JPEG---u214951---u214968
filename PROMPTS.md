@@ -21,6 +21,21 @@ This file records the user prompts that drove the implementation of Practice 1 a
 
 > POST /battle — Your JPEG vs JPEG2000 battle from S1 (exercise 9), now as a service. Input: an image + a target file size. Output: JSON with PSNR and SSIM of each codec. Save every prompt in PROMPTS.md, plus what you had to fix by hand. Deliver: endpoint working + PROMPTS.md.
 
+# Prompt 7 - Tests
+
+>  Tengo una API FastAPI en practice1/practice1.py (objeto \`app\`) con estos endpoints:
+    GET /health, POST /color/rgb-to-yuv, POST /image/resize, POST /image/chroma,
+    POST /jpeg/encode y POST /battle.
+    Los endpoints /image/resize, /image/chroma y /battle llaman a otro contenedor de FFmpeg
+    a través de las funciones \`\_ffmpeg_transform\` y \`\_ffmpeg_json\`.
+    Quiero que:
+    1. Generes tests con pytest y TestClient para cada endpoint, en la carpeta practice1/tests/.
+    2. Crees las imágenes de prueba en memoria con Pillow (no quiero subir imágenes al repo).
+    3. Simules el contenedor de FFmpeg con monkeypatch para que los tests funcionen sin él.
+    4. Pruebes casos correctos y también errores (valores fuera de rango, archivo que no es imagen...).
+    5. La cobertura sea de al menos el 70%.
+ 
+Explícame brevemente qué comprueba cada test.
 ## Manual fixes and decisions
 
 - Fixed Pillow's resize keyword from `resampling` to `resample` after the first `/image/resize` request returned HTTP 500.
