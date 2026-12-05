@@ -15,7 +15,7 @@ Our S1 JPEG code (color conversion, chroma subsampling, mini-JPEG, JPEG vs JPEG2
 | `POST /jpeg/encode` | image + `quality` (1–100) | JSON with `size`, `psnr`, `width`, `height` (our S1 mini-JPEG, grayscale) |
 | `POST /battle` | image + `target_size` (bytes) | JSON with `size`, `psnr`, `ssim` and the parameter used for JPEG and JPEG2000 |
 
-The API also contains the S2 `/video/*` endpoints. They need `S2/bbb_sunflower_1080p_30fps_normal.mp4` (not in the repo because it's too big) and return 503 if the file is missing.
+The API also contains the S2 `/video/*` endpoints. They need `S2/bbb_sunflower_1080p_30fps_normal.mp4`, which is not in the repo (too big) and is not copied into the Docker image, so they return 503 when the file is missing.
 
 ## Architecture
 
@@ -43,14 +43,15 @@ flowchart LR
 
 - `/health`, `/color/rgb-to-yuv` and `/jpeg/encode` run inside the API container.
 - `/image/resize`, `/image/chroma` and `/battle` send the uploaded image to the FFmpeg container over HTTP (`FFMPEG_SERVICE_URL=http://ffmpeg:8081`). There is no shared volume: the image goes in the request body and the result comes back in the response.
-- The API container only starts once the FFmpeg container passes its `/health` healthcheck.
+- The API container only starts once the FFmpeg container passes its `/health` healthcheck. Both containers have a healthcheck, run as a non-root user, and the FFmpeg container is limited to 2 CPUs and 2 GB of RAM.
 
 ## Project structure
 
 ```
 practice1/
 ├── practice1.py        # FastAPI app (all endpoints)
-├── Dockerfile          # API image (build context = repo root)
+├── Dockerfile          # API image (build context = repo root, non-root user)
+├── requirements.txt    # pinned dependencies
 ├── docker-compose.yml  # api + ffmpeg
 ├── pytest.ini
 ├── tests/              # pytest + TestClient tests (FFmpeg mocked)
@@ -70,8 +71,6 @@ cd S1-Build-your-own-JPEG---u214951---u214968/practice1
 docker compose up --build
 ```
 
-The `practice1/Dockerfile` copies `S2/bbb_sunflower_1080p_30fps_normal.mp4`. Put that file in `S2/` before building, or remove that `COPY` line if you don't need the video endpoints.
-
 Then open http://localhost:8000/docs.
 
 ### Run the tests
@@ -81,7 +80,7 @@ Then open http://localhost:8000/docs.
 docker compose run --rm api pytest --cov=practice1 --cov-report=term-missing
 
 # or locally (from practice1/)
-pip install fastapi uvicorn python-multipart numpy scipy pillow httpx pytest pytest-cov
+pip install -r requirements.txt
 python -m pytest --cov=practice1 --cov-report=term-missing
 ```
 

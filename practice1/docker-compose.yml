@@ -10,6 +10,11 @@ services:
     depends_on:
       ffmpeg:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 2s
+      retries: 10
 
   ffmpeg:
     build:
@@ -22,3 +27,9 @@ services:
       interval: 2s
       timeout: 2s
       retries: 10
+    # Limit resources so heavy FFmpeg jobs (e.g. /battle with huge images) can't take the whole machine
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 2g

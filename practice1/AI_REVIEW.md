@@ -6,8 +6,8 @@ Hemos pasado a una IA nuestros dos Dockerfiles (`practice1/Dockerfile`, `practic
 
 | Imagen | Antes | Después |
 |---|---|---|
-| `practice1-api` | _pendiente_ | _pendiente_ |
-| `practice1-ffmpeg` | _pendiente_ | _pendiente_ |
+| `practice1-api` | _pendiente_ | 558 MB |
+| `practice1-ffmpeg` | _pendiente_ | 815 MB |
 
 Nota: el Dockerfile original hacía `COPY S2/bbb_sunflower_1080p_30fps_normal.mp4`, y ese vídeo no está en el repo (está en `.gitignore`), así que la imagen de la API no se podía construir en un clon limpio. Para medir el "antes" se construyó con el vídeo presente en `S2/`.
 
