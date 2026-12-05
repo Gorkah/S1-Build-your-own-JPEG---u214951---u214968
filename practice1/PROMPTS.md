@@ -50,3 +50,31 @@ Secretos o datos que no deberían estar dentro de la imagen.
 Cualquier otra mala práctica que veas.
 Para cada sugerencia explica el problema, cómo se arregla y qué gano.
 No cambies nada todavía, solo dame la lista en formato tabla listo para poner si lo aprobamos y rechazamos y la justificación.
+
+
+
+Una vez hizo el review rellenamos los campos y pedimos a la IA que implemente las sugerencias que hemos aceptado.
+
+
+#Prompt 10 IA ATTACKER
+ 
+Tengo una API FastAPI en practice1/practice1.py que se ejecuta con docker compose
+(contenedor api en el puerto 8000 y contenedor ffmpeg con un servidor HTTP en
+practice1/ffmpeg/server.py).
+ 
+Quiero que actúes como atacante e intentes romper la API. Prueba por ejemplo:
+1. Archivos enormes.
+2. Imágenes corruptas o archivos que no son imágenes.
+3. Nombres de archivo peligrosos como ../../etc/passwd.
+4. Muchas peticiones a la vez (por ejemplo 100 a /battle).
+5. Valores extremos en los parámetros (factor, quality, target_size...).
+6. Cualquier otro ataque que se te ocurra.
+ 
+Para cada ataque:
+- Pruébalo de verdad contra los contenedores levantados.
+- Dime si ha funcionado o no y qué ha pasado.
+- Si ha funcionado, propón un arreglo sencillo.
+ 
+No arregles nada todavía. Dame el resultado en una tabla con las columnas en AI_ATTACKS.md crealo en caso que no exista:
+ataque | ¿ha funcionado? | arreglo propuesto | ¿se implementa? | justificación
+las dos ultimas columnas libres para que elijamos si implementar o no el arreglo y la justificación
