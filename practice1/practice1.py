@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import logging
 import math
@@ -33,6 +34,8 @@ FFMPEG_SERVICE_URL = os.getenv("FFMPEG_SERVICE_URL", "http://ffmpeg:8081")
 VIDEO_NAME = "bbb_sunflower_1080p_30fps_normal.mp4"
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_PIXELS = 4096 * 4096
+MAX_FFMPEG_JOBS = int(os.getenv("MAX_FFMPEG_JOBS", "4"))
+FFMPEG_SLOTS = asyncio.Semaphore(MAX_FFMPEG_JOBS)
 VIDEO_PATH = next(
     (candidate for candidate in (
         Path(__file__).resolve().parent / "S2" / VIDEO_NAME,
@@ -93,43 +96,49 @@ async def _read_upload(file: UploadFile) -> bytes:
 
 
 async def _ffmpeg_transform(path: str, content: bytes, params: dict[str, str]) -> bytes:
-    try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.post(
-                f"{FFMPEG_SERVICE_URL}{path}",
-                content=content,
-                params=params,
-            )
-            response.raise_for_status()
-            return response.content
-    except httpx.HTTPStatusError as exc:
-        logger.warning("FFmpeg %s rejected the request: %s", path, exc)
-        if exc.response.status_code < 500:
-            raise HTTPException(status_code=400, detail="FFmpeg could not process the input") from exc
-        raise HTTPException(status_code=502, detail="FFmpeg service unavailable") from exc
-    except httpx.HTTPError as exc:
-        logger.warning("FFmpeg %s failed: %s", path, exc)
-        raise HTTPException(status_code=502, detail="FFmpeg service unavailable") from exc
+    if FFMPEG_SLOTS.locked():
+        raise HTTPException(status_code=503, detail="Server busy, try again later")
+    async with FFMPEG_SLOTS:
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                response = await client.post(
+                    f"{FFMPEG_SERVICE_URL}{path}",
+                    content=content,
+                    params=params,
+                )
+                response.raise_for_status()
+                return response.content
+        except httpx.HTTPStatusError as exc:
+            logger.warning("FFmpeg %s rejected the request: %s", path, exc)
+            if exc.response.status_code < 500:
+                raise HTTPException(status_code=400, detail="FFmpeg could not process the input") from exc
+            raise HTTPException(status_code=502, detail="FFmpeg service unavailable") from exc
+        except httpx.HTTPError as exc:
+            logger.warning("FFmpeg %s failed: %s", path, exc)
+            raise HTTPException(status_code=502, detail="FFmpeg service unavailable") from exc
 
 
 async def _ffmpeg_json(path: str, content: bytes, params: dict[str, str]) -> dict:
-    try:
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            response = await client.post(
-                f"{FFMPEG_SERVICE_URL}{path}",
-                content=content,
-                params=params,
-            )
-            response.raise_for_status()
-            return response.json()
-    except httpx.HTTPStatusError as exc:
-        logger.warning("FFmpeg %s rejected the request: %s", path, exc)
-        if exc.response.status_code < 500:
-            raise HTTPException(status_code=400, detail="FFmpeg could not process the input") from exc
-        raise HTTPException(status_code=502, detail="FFmpeg service unavailable") from exc
-    except (httpx.HTTPError, ValueError) as exc:
-        logger.warning("FFmpeg %s failed: %s", path, exc)
-        raise HTTPException(status_code=502, detail="FFmpeg service unavailable") from exc
+    if FFMPEG_SLOTS.locked():
+        raise HTTPException(status_code=503, detail="Server busy, try again later")
+    async with FFMPEG_SLOTS:
+        try:
+            async with httpx.AsyncClient(timeout=120.0) as client:
+                response = await client.post(
+                    f"{FFMPEG_SERVICE_URL}{path}",
+                    content=content,
+                    params=params,
+                )
+                response.raise_for_status()
+                return response.json()
+        except httpx.HTTPStatusError as exc:
+            logger.warning("FFmpeg %s rejected the request: %s", path, exc)
+            if exc.response.status_code < 500:
+                raise HTTPException(status_code=400, detail="FFmpeg could not process the input") from exc
+            raise HTTPException(status_code=502, detail="FFmpeg service unavailable") from exc
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.warning("FFmpeg %s failed: %s", path, exc)
+            raise HTTPException(status_code=502, detail="FFmpeg service unavailable") from exc
 
 
 @app.get("/health")

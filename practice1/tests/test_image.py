@@ -1,5 +1,7 @@
 """Tests de /image/resize y /image/chroma (FFmpeg simulado o caído)."""
 
+import asyncio
+
 import httpx
 import pytest
 
@@ -136,6 +138,17 @@ def test_chroma_ffmpeg_down(client, ffmpeg_down, make_png):
     )
     assert response.status_code == 502
     assert response.json()["detail"] == "FFmpeg service unavailable"
+
+
+def test_ffmpeg_slots_full_returns_503(client, make_png, monkeypatch):
+    """Sin huecos en el semáforo -> 503 'Server busy'."""
+    monkeypatch.setattr(practice1, "FFMPEG_SLOTS", asyncio.Semaphore(0))
+    response = client.post(
+        "/image/resize",
+        files={"file": ("in.png", make_png(), "image/png")},
+        data={"factor": "2"},
+    )
+    assert response.status_code == 503
 
 
 def test_upstream_400_is_generic(client, make_png, monkeypatch):
