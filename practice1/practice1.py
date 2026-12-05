@@ -29,6 +29,8 @@ from services.jpeg_image_codec import JPEGImageCodec  # noqa: E402
 app = FastAPI(title="S1 Practice 1 API", version="1.0.0")
 FFMPEG_SERVICE_URL = os.getenv("FFMPEG_SERVICE_URL", "http://ffmpeg:8081")
 VIDEO_NAME = "bbb_sunflower_1080p_30fps_normal.mp4"
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+MAX_PIXELS = 4096 * 4096
 VIDEO_PATH = next(
     (candidate for candidate in (
         Path(__file__).resolve().parent / "S2" / VIDEO_NAME,
@@ -49,6 +51,8 @@ class RGBResponse(BaseModel):
 def _read_image(content: bytes) -> Image.Image:
     try:
         image = Image.open(io.BytesIO(content))
+        if image.width * image.height > MAX_PIXELS:
+            raise HTTPException(status_code=413, detail="Image too large")
         image.load()
         return image
     except Image.DecompressionBombError as exc:
@@ -61,6 +65,14 @@ def _to_png(image: Image.Image) -> bytes:
     output = io.BytesIO()
     image.save(output, format="PNG")
     return output.getvalue()
+
+
+async def _read_upload(file: UploadFile) -> bytes:
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="File too large")
+    _read_image(content)
+    return content
 
 
 async def _ffmpeg_transform(path: str, content: bytes, params: dict[str, str]) -> bytes:
@@ -116,7 +128,7 @@ async def resize_image(
 ):
     result = await _ffmpeg_transform(
         "/resize",
-        await file.read(),
+        await _read_upload(file),
         {"factor": str(factor), "algorithm": algorithm},
     )
     return Response(content=result, media_type="image/png")
@@ -129,7 +141,7 @@ async def chroma_subsampling(
 ):
     result = await _ffmpeg_transform(
         "/chroma",
-        await file.read(),
+        await _read_upload(file),
         {"subsampling": subsampling},
     )
     return Response(content=result, media_type="image/png")
@@ -140,7 +152,7 @@ async def jpeg_encode(
     file: Annotated[UploadFile, File(...)],
     quality: Annotated[int, Form(ge=1, le=100)] = 50,
 ):
-    original = np.asarray(_read_image(await file.read()).convert("L"), dtype=np.uint8)
+    original = np.asarray(_read_image(await _read_upload(file)).convert("L"), dtype=np.uint8)
     codec = JPEGImageCodec(quality)
     compressed = codec.encode_image(original)
     reconstructed = codec.decode_image(compressed)
@@ -161,8 +173,7 @@ async def jpeg_battle(
     file: Annotated[UploadFile, File(...)],
     target_size: Annotated[int, Form(gt=0)],
 ):
-    content = await file.read()
-    _read_image(content)
+    content = await _read_upload(file)
     return await _ffmpeg_json("/battle", content, {"target_size": str(target_size)})
 
 

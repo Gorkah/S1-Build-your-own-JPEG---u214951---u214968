@@ -2,6 +2,8 @@
 
 import pytest
 
+import practice1
+
 
 def test_resize_ok(client, fake_ffmpeg, make_png):
     """Resize válido -> 200 image/png y llama a /resize con factor y algorithm."""
@@ -62,6 +64,42 @@ def test_chroma_invalid_subsampling(client, make_png):
         data={"subsampling": "4:1:1"},
     )
     assert response.status_code == 422
+
+
+def test_upload_too_large(client, make_png, monkeypatch):
+    """Fichero por encima de MAX_UPLOAD_BYTES -> 413."""
+    monkeypatch.setattr(practice1, "MAX_UPLOAD_BYTES", 1000)
+    response = client.post(
+        "/image/resize",
+        files={"file": ("in.bin", b"x" * 1001, "application/octet-stream")},
+        data={"factor": "2"},
+    )
+    assert response.status_code == 413
+
+
+def test_image_too_many_pixels(client, fake_ffmpeg, make_png, monkeypatch):
+    """Imagen por encima de MAX_PIXELS -> 413 sin llamar a FFmpeg."""
+    monkeypatch.setattr(practice1, "MAX_PIXELS", 100)
+    response = client.post(
+        "/image/resize",
+        files={"file": ("in.png", make_png(32, 32), "image/png")},
+        data={"factor": "2"},
+    )
+    assert response.status_code == 413
+    assert fake_ffmpeg == []
+
+
+@pytest.mark.parametrize("endpoint", ["/image/resize", "/image/chroma"])
+def test_corrupt_file_not_forwarded(client, fake_ffmpeg, endpoint):
+    """Bytes que no son imagen -> 400 sin llegar a FFmpeg."""
+    data = {"factor": "2"} if "resize" in endpoint else {"subsampling": "4:2:0"}
+    response = client.post(
+        endpoint,
+        files={"file": ("in.bin", b"not an image", "application/octet-stream")},
+        data=data,
+    )
+    assert response.status_code == 400
+    assert fake_ffmpeg == []
 
 
 def test_resize_ffmpeg_down(client, ffmpeg_down, make_png):

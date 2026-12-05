@@ -53,6 +53,17 @@ def test_bomb_returns_413(client, make_png, monkeypatch):
     assert response.status_code == 413
 
 
+def test_too_many_pixels_returns_413(client, make_png, monkeypatch):
+    """Imagen por encima de MAX_PIXELS -> 413 (rechazada antes de decodificar)."""
+    monkeypatch.setattr(practice1, "MAX_PIXELS", 100)
+    response = client.post(
+        "/jpeg/encode",
+        files={"file": ("in.png", make_png(32, 32), "image/png")},
+        data={"quality": "50"},
+    )
+    assert response.status_code == 413
+
+
 def test_battle_bomb_returns_413(client, make_png, monkeypatch):
     """La misma bomba en /battle -> 413."""
     monkeypatch.setattr(practice1.Image, "MAX_IMAGE_PIXELS", 100)
