@@ -39,3 +39,84 @@ The three encodings use the same five-second segment of Big Buck Bunny, H.264 co
 | 4:2:0 | `yuv420p` | 620,634 |
 
 The expected trend is visible: 4:2:0 is the smallest because it stores the least chroma information, while 4:4:4 retains full chroma resolution and is the largest.
+
+## Prompt 3 — Video info
+
+> **4) Video info**
+>
+> - Create an endpoint that reads a video and returns at least 5 relevant data
+> - Use `ffprobe` with JSON output: codec, profile/level, bitrate, fps, pix_fmt, duration…
+>
+> **Deliver: endpoint + an example JSON response**
+
+## Example response
+
+`POST /video/info` accepts a video upload and returns normalized data extracted by `ffprobe`:
+
+```json
+{
+  "codec": "h264",
+  "profile": "High",
+  "level": 41,
+  "bitrate": 2998715,
+  "fps": "30/1",
+  "pix_fmt": "yuv420p",
+  "duration": 634.533333,
+  "width": 1920,
+  "height": 1080,
+  "format": "mov,mp4,m4a,3gp,3g2,mj2",
+  "file_size": 276134947
+}
+```
+
+This example was obtained by uploading `bbb_sunflower_1080p_30fps_normal.mp4`; the endpoint returns the corresponding values reported for each uploaded video.
+
+## Prompt 4 — The BBB container
+
+> **5) The BBB container**
+>
+> - Cut BBB into a 20 seconds video
+> - Export its audio as AAC mono, as MP3 stereo with a lower bitrate, and as AC3
+> - Package the video + the 3 audio tracks in a single .mp4 with FFmpeg
+>
+> **Deliver: endpoint + ffprobe output of the final MP4 showing 4 tracks**
+>
+> The BBB video is inside `S2`. Create the output folder `S2/BBB_Ejercicio_5`.
+
+## Exercise 5 output
+
+The endpoint is `POST /video/bbb-container`. It uses the bundled BBB, cuts 20 seconds, creates the three requested audio encodings, and returns the final MP4 with all four streams. The generated local artifacts are in `S2/BBB_Ejercicio_5`:
+
+- `bbb_20s_video.mp4`
+- `bbb_audio_aac_mono.m4a`
+- `bbb_audio_mp3_stereo.mp3`
+- `bbb_audio_ac3.ac3`
+- `bbb_20s_4tracks.mp4`
+- `ffprobe_output.json`
+
+The final `ffprobe` output reports `nb_streams: 4`, with one H.264 video stream and three audio streams: AAC mono, MP3 stereo at 64 kb/s, and AC3 stereo at 192 kb/s.
+
+## Prompt 5 — Track counter
+
+> **6) Track counter**
+>
+> - Create an endpoint that reads an MP4 and says how many tracks it contains
+> - And the type and codec of each track
+>
+> **Deliver: endpoint tested with your MP4 from exercise 5**
+
+## Exercise 6 test response
+
+The endpoint is `POST /video/tracks`. Tested with `BBB_Ejercicio_5/bbb_20s_4tracks.mp4`, it returns:
+
+```json
+{
+  "track_count": 4,
+  "tracks": [
+    {"index": 0, "type": "video", "codec": "h264"},
+    {"index": 1, "type": "audio", "codec": "aac"},
+    {"index": 2, "type": "audio", "codec": "mp3"},
+    {"index": 3, "type": "audio", "codec": "ac3"}
+  ]
+}
+```

@@ -195,3 +195,23 @@ async def change_video_chroma(
         media_type="video/mp4",
         headers={"Content-Disposition": f'inline; filename="bbb_{safe_name}.mp4"'},
     )
+
+
+@app.post("/video/info")
+async def video_info(file: Annotated[UploadFile, File(...)]):
+    return await _ffmpeg_json("/video-info", await file.read(), {})
+
+
+@app.post("/video/tracks")
+async def video_tracks(file: Annotated[UploadFile, File(...)]):
+    return await _ffmpeg_json("/track-info", await file.read(), {})
+
+
+@app.post("/video/bbb-container", response_class=Response)
+async def bbb_container():
+    result = await _ffmpeg_transform("/bbb-package", VIDEO_PATH.read_bytes(), {})
+    return Response(
+        content=result,
+        media_type="video/mp4",
+        headers={"Content-Disposition": 'attachment; filename="bbb_20s_4tracks.mp4"'},
+    )

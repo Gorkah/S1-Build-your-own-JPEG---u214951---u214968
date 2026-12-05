@@ -67,6 +67,112 @@ def run_video_chroma(content: bytes, subsampling: str) -> bytes:
     return completed.stdout
 
 
+def probe_video(content: bytes) -> dict:
+    source = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
+    try:
+        source.write(content)
+        source.close()
+        command = [
+            "ffprobe", "-v", "error", "-print_format", "json",
+            "-show_streams", "-show_format", source.name,
+        ]
+        completed = subprocess.run(command, capture_output=True, text=True, check=False)
+        if completed.returncode != 0:
+            raise ValueError(completed.stderr)
+        raw = json.loads(completed.stdout)
+    finally:
+        os.unlink(source.name)
+
+    video_stream = next(
+        (stream for stream in raw.get("streams", []) if stream.get("codec_type") == "video"),
+        None,
+    )
+    if video_stream is None:
+        raise ValueError("The uploaded file has no video stream")
+
+    return {
+        "codec": video_stream.get("codec_name"),
+        "profile": video_stream.get("profile"),
+        "level": video_stream.get("level"),
+        "bitrate": int(video_stream["bit_rate"]) if video_stream.get("bit_rate") else None,
+        "fps": video_stream.get("avg_frame_rate"),
+        "pix_fmt": video_stream.get("pix_fmt"),
+        "duration": float(video_stream["duration"]) if video_stream.get("duration") else float(raw.get("format", {}).get("duration", 0)),
+        "width": video_stream.get("width"),
+        "height": video_stream.get("height"),
+        "format": raw.get("format", {}).get("format_name"),
+        "file_size": int(raw.get("format", {}).get("size", 0)),
+    }
+
+
+def package_bbb(content: bytes) -> bytes:
+    source = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
+    source.write(content)
+    source.close()
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            video = os.path.join(directory, "bbb_20s_video.mp4")
+            aac = os.path.join(directory, "bbb_audio_aac_mono.m4a")
+            mp3 = os.path.join(directory, "bbb_audio_mp3_stereo.mp3")
+            ac3 = os.path.join(directory, "bbb_audio_ac3.ac3")
+            final = os.path.join(directory, "bbb_20s_4tracks.mp4")
+            commands = [
+                ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", source.name,
+                 "-t", "20", "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "23", video],
+                ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", source.name,
+                 "-t", "20", "-vn", "-c:a", "aac", "-ac", "1", "-b:a", "128k", aac],
+                ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", source.name,
+                 "-t", "20", "-vn", "-c:a", "libmp3lame", "-ac", "2", "-b:a", "64k", mp3],
+                ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", source.name,
+                 "-t", "20", "-vn", "-c:a", "ac3", "-ac", "2", "-b:a", "192k", ac3],
+            ]
+            for command in commands:
+                completed = subprocess.run(command, capture_output=True, check=False)
+                if completed.returncode != 0:
+                    raise ValueError(completed.stderr.decode(errors="replace"))
+            mux = [
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-i", video, "-i", aac, "-i", mp3, "-i", ac3,
+                "-map", "0:v:0", "-map", "1:a:0", "-map", "2:a:0", "-map", "3:a:0",
+                "-c", "copy", "-metadata:s:a:0", "title=AAC mono",
+                "-metadata:s:a:1", "title=MP3 stereo low bitrate",
+                "-metadata:s:a:2", "title=AC3 stereo", final,
+            ]
+            completed = subprocess.run(mux, capture_output=True, check=False)
+            if completed.returncode != 0:
+                raise ValueError(completed.stderr.decode(errors="replace"))
+            return open(final, "rb").read()
+    finally:
+        os.unlink(source.name)
+
+
+def probe_tracks(content: bytes) -> dict:
+    source = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
+    try:
+        source.write(content)
+        source.close()
+        command = [
+            "ffprobe", "-v", "error", "-print_format", "json",
+            "-show_streams", source.name,
+        ]
+        completed = subprocess.run(command, capture_output=True, text=True, check=False)
+        if completed.returncode != 0:
+            raise ValueError(completed.stderr)
+        raw = json.loads(completed.stdout)
+    finally:
+        os.unlink(source.name)
+
+    tracks = [
+        {
+            "index": stream.get("index"),
+            "type": stream.get("codec_type"),
+            "codec": stream.get("codec_name"),
+        }
+        for stream in raw.get("streams", [])
+    ]
+    return {"track_count": len(tracks), "tracks": tracks}
+
+
 def encode_to_file(source: str, destination: str, codec: str, parameter: str) -> None:
     if codec == "jpeg":
         command = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", source,
@@ -178,6 +284,15 @@ class FFmpegHandler(BaseHTTPRequestHandler):
             elif parsed.path == "/video-chroma":
                 output = run_video_chroma(content, values.get("subsampling", ""))
                 content_type = "video/mp4"
+            elif parsed.path == "/video-info":
+                output = json.dumps(probe_video(content)).encode()
+                content_type = "application/json"
+            elif parsed.path == "/bbb-package":
+                output = package_bbb(content)
+                content_type = "video/mp4"
+            elif parsed.path == "/track-info":
+                output = json.dumps(probe_tracks(content)).encode()
+                content_type = "application/json"
             else:
                 self.send_error(404)
                 return

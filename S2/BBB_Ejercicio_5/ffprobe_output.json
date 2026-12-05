@@ -1,0 +1,46 @@
+{
+  "format": {
+    "nb_streams": 4,
+    "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+    "duration": "20.000000",
+    "size": "9330492"
+  },
+  "streams": [
+    {
+      "index": 0,
+      "codec_type": "video",
+      "codec_name": "h264",
+      "width": 1920,
+      "height": 1080,
+      "pix_fmt": "yuv420p",
+      "duration": "19.933333"
+    },
+    {
+      "index": 1,
+      "codec_type": "audio",
+      "codec_name": "aac",
+      "channels": 1,
+      "channel_layout": "mono",
+      "bit_rate": "128307",
+      "tags": {"name": "AAC mono"}
+    },
+    {
+      "index": 2,
+      "codec_type": "audio",
+      "codec_name": "mp3",
+      "channels": 2,
+      "channel_layout": "stereo",
+      "bit_rate": "64000",
+      "tags": {"name": "MP3 stereo low bitrate"}
+    },
+    {
+      "index": 3,
+      "codec_type": "audio",
+      "codec_name": "ac3",
+      "channels": 2,
+      "channel_layout": "stereo",
+      "bit_rate": "192000",
+      "tags": {"name": "AC3 stereo"}
+    }
+  ]
+}
