@@ -118,6 +118,65 @@ def run_yuv_histogram(content: bytes) -> bytes:
         os.unlink(source.name)
 
 
+def run_gop(content: bytes, gop: int, bframes: int) -> dict:
+    if not (1 <= gop <= 600):
+        raise ValueError("Invalid GOP size")
+    if not (0 <= bframes <= 16):
+        raise ValueError("Invalid B-frames count")
+    source = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
+    try:
+        source.write(content)
+        source.close()
+        with tempfile.TemporaryDirectory() as directory:
+            output = os.path.join(directory, "gop.mp4")
+            # -sc_threshold 0 keeps x264 from adding I-frames at scene cuts and
+            # -b_strategy 0 forces exactly `bframes` B-frames, so the GOP really
+            # is -g/-bf as requested.
+            command = [
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-t", "10", "-i", source.name, "-an",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                "-g", str(gop), "-keyint_min", str(gop),
+                "-sc_threshold", "0", "-bf", str(bframes), "-b_strategy", "0",
+                output,
+            ]
+            completed = subprocess.run(command, capture_output=True, check=False)
+            if completed.returncode != 0:
+                raise ValueError(completed.stderr.decode(errors="replace"))
+            probe = subprocess.run(
+                ["ffprobe", "-v", "error", "-select_streams", "v:0",
+                 "-show_entries", "frame=pict_type,pkt_size", "-of", "json", output],
+                capture_output=True, text=True, check=False,
+            )
+            if probe.returncode != 0:
+                raise ValueError(probe.stderr)
+            frames = json.loads(probe.stdout).get("frames", [])
+    finally:
+        os.unlink(source.name)
+
+    result_frames = [
+        {"index": index, "type": frame.get("pict_type"), "size": int(frame.get("pkt_size", 0))}
+        for index, frame in enumerate(frames)
+    ]
+    sequence = "".join(frame["type"] for frame in result_frames)
+    summary = {}
+    for pict_type in ("I", "P", "B"):
+        sizes = [frame["size"] for frame in result_frames if frame["type"] == pict_type]
+        summary[pict_type] = {
+            "count": len(sizes),
+            "avg_size": round(sum(sizes) / len(sizes)) if sizes else 0,
+        }
+    return {
+        "gop": gop,
+        "bframes": bframes,
+        "frame_count": len(result_frames),
+        "total_size": sum(frame["size"] for frame in result_frames),
+        "sequence": sequence,
+        "summary": summary,
+        "frames": result_frames,
+    }
+
+
 def probe_video(content: bytes) -> dict:
     source = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
     try:
@@ -341,6 +400,20 @@ class FFmpegHandler(BaseHTTPRequestHandler):
             elif parsed.path == "/video-chroma":
                 output = run_video_chroma(content, values.get("subsampling", ""))
                 content_type = "video/mp4"
+            elif parsed.path == "/gop":
+                output = json.dumps(
+                    run_gop(
+                        content,
+                        int(values.get("gop", "250")),
+                        int(values.get("bframes", "2")),
+                    )
+                ).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(output)))
+                self.end_headers()
+                self.wfile.write(output)
+                return
             elif parsed.path == "/video-info":
                 output = json.dumps(probe_video(content)).encode()
                 content_type = "application/json"

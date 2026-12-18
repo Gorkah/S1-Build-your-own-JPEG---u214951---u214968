@@ -177,3 +177,38 @@ ffmpeg -t 10 -i bbb.mp4 -filter_complex \
 ### Result
 
 `POST /video/yuv-histogram` → 200, a 10 s MP4 (`S2/Ejercicio_8/bbb_yuv_histogram.mp4`, not uploaded to GitHub). Tests: 55 passing locally and in Docker.
+
+## Prompt 8 — GOP explorer (exercise 9)
+
+> Create a new endpoint POST /video/gop in practice1/practice1.py, using the FFmpeg container like the other video endpoints. It must:
+> 1. Take the first 10 seconds of Big Buck Bunny (S2/) and encode it with H.264 using the -g (GOP size) and -bf (number of B-frames) values given as parameters.
+> 2. Return a JSON with the frame type sequence (I / P / B) and the size of each frame (use ffprobe).
+>
+> Then run it with these combinations and save the results in a table: -g 250 -bf 0, -g 250 -bf 2, -g 30 -bf 2, -g 12 -bf 3. Add a test. Do not write the explanation paragraph, we will write it ourselves.
+
+### FFmpeg commands
+
+```
+ffmpeg -t 10 -i bbb.mp4 -an -c:v libx264 -preset veryfast -crf 23 \
+  -g G -keyint_min G -sc_threshold 0 -bf B -b_strategy 0 out.mp4
+ffprobe -v error -select_streams v:0 -show_entries frame=pict_type,pkt_size -of json out.mp4
+```
+
+- `-sc_threshold 0`: x264 does not add extra I-frames at scene cuts, so the GOP size is exactly `-g`.
+- `-b_strategy 0`: x264 always uses the requested number of B-frames.
+
+### How we verified it
+
+- We checked every sequence: with `-g 250` there is only an I-frame at frames 0 and 250, with `-g 30` every 30 frames, with `-g 12` every 12 frames, and the maximum number of consecutive B-frames is always the `-bf` value.
+- The sum of the frame sizes in the JSON matches `total_size`.
+
+### Result
+
+| -g | -bf | Frames | I | P | B | Avg I size (B) | Avg P size (B) | Avg B size (B) | Total size (KB) |
+|---|---|---|---|---|---|---|---|---|---|
+| 250 | 0 | 300 | 2 | 298 | 0 | 73787 | 8941 | 0 | 2746 |
+| 250 | 2 | 300 | 2 | 100 | 198 | 77426 | 14457 | 2079 | 1965 |
+| 30 | 2 | 300 | 10 | 100 | 190 | 64884 | 13372 | 2096 | 2328 |
+| 12 | 3 | 300 | 25 | 75 | 200 | 72575 | 11254 | 2240 | 3034 |
+
+Full JSONs and table in `S2/Ejercicio_9/`. The explanation paragraph is written by us in `S2/Ejercicio_9/gop_comparison.md`.

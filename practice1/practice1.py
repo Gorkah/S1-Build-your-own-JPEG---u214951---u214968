@@ -291,6 +291,18 @@ async def yuv_histogram():
     )
 
 
+@app.post("/video/gop")
+async def gop_explorer(
+    gop: Annotated[int, Form(ge=1, le=600)] = 250,
+    bframes: Annotated[int, Form(ge=0, le=16)] = 2,
+):
+    if VIDEO_PATH is None:
+        raise HTTPException(status_code=503, detail="Video file not available")
+    return await _ffmpeg_json(
+        "/gop", VIDEO_PATH.read_bytes(), {"gop": str(gop), "bframes": str(bframes)}
+    )
+
+
 @app.post("/video/bbb-container", response_class=Response)
 async def bbb_container():
     if VIDEO_PATH is None:

@@ -95,6 +95,25 @@ def test_yuv_histogram_ok(client, fake_video, fake_ffmpeg):
     assert fake_ffmpeg == [("/yuv-histogram", {})]
 
 
+def test_gop_without_video(client, no_video):
+    """Sin VIDEO_PATH -> 503."""
+    response = client.post("/video/gop", data={"gop": "30", "bframes": "3"})
+    assert response.status_code == 503
+
+
+def test_gop_ok(client, fake_video, fake_ffmpeg):
+    """Con vídeo -> 200 JSON y llamada a /gop con gop y bframes."""
+    response = client.post("/video/gop", data={"gop": "30", "bframes": "3"})
+    assert response.status_code == 200
+    assert fake_ffmpeg == [("/gop", {"gop": "30", "bframes": "3"})]
+
+
+def test_gop_invalid_params(client, fake_video):
+    """gop=0 y bframes=17 -> 422."""
+    assert client.post("/video/gop", data={"gop": "0", "bframes": "2"}).status_code == 422
+    assert client.post("/video/gop", data={"gop": "30", "bframes": "17"}).status_code == 422
+
+
 def test_video_info_passthrough(client, fake_ffmpeg):
     """POST /video/info devuelve el JSON del servicio y llama a /video-info."""
     response = client.post(
