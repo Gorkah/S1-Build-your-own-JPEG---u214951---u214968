@@ -1,5 +1,9 @@
 # Large source videos used by S2 exercises
 /S2/*.mp4
+S2/**/*.mp4
+S2/**/*.m4a
+S2/**/*.mp3
+S2/**/*.ac3
 
 # Python-generated files
 __pycache__/

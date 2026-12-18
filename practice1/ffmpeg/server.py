@@ -68,6 +68,30 @@ def run_video_chroma(content: bytes, subsampling: str) -> bytes:
     return completed.stdout
 
 
+def run_motion_vectors(content: bytes) -> bytes:
+    source = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
+    try:
+        source.write(content)
+        source.close()
+        with tempfile.TemporaryDirectory() as directory:
+            output = os.path.join(directory, "motion_vectors.mp4")
+            command = [
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-flags2", "+export_mvs", "-export_side_data", "venc_params",
+                "-t", "10", "-i", source.name,
+                "-vf", "codecview=mv=pf+bf+bb:block=1", "-an",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                "-pix_fmt", "yuv420p", "-movflags", "+faststart", output,
+            ]
+            completed = subprocess.run(command, capture_output=True, check=False)
+            if completed.returncode != 0:
+                raise ValueError(completed.stderr.decode(errors="replace"))
+            with open(output, "rb") as handle:
+                return handle.read()
+    finally:
+        os.unlink(source.name)
+
+
 def probe_video(content: bytes) -> dict:
     source = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
     try:
@@ -281,6 +305,9 @@ class FFmpegHandler(BaseHTTPRequestHandler):
                 if not (1 <= width <= 3840 and 1 <= height <= 2160):
                     raise ValueError("Invalid video resolution")
                 output = run_video_resolution(content, width, height)
+                content_type = "video/mp4"
+            elif parsed.path == "/motion-vectors":
+                output = run_motion_vectors(content)
                 content_type = "video/mp4"
             elif parsed.path == "/video-chroma":
                 output = run_video_chroma(content, values.get("subsampling", ""))

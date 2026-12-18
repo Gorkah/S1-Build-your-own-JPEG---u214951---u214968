@@ -42,7 +42,7 @@ def fake_ffmpeg(monkeypatch):
     calls = []
     canned_png = _png_bytes(8, 8)
 
-    async def fake_transform(path, content, params):
+    async def fake_transform(path, content, params, **kwargs):
         calls.append((path, dict(params)))
         return canned_png
 

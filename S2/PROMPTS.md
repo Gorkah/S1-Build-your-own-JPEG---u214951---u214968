@@ -120,3 +120,32 @@ The endpoint is `POST /video/tracks`. Tested with `BBB_Ejercicio_5/bbb_20s_4trac
   ]
 }
 ```
+
+## Prompt 6 — Macroblocks & motion vectors (exercise 7)
+
+> Create a new endpoint POST /video/motion-vectors that takes the first 10 seconds of Big Buck Bunny (S2/) and returns an MP4 showing the macroblocks and the motion vectors. First tell me the FFmpeg command you will use, then implement it and add a test.
+
+### First command given by the AI
+
+```
+ffmpeg -flags2 +export_mvs -export_side_data venc_params -t 10 -i bbb.mp4   -vf "codecview=mv=pf+bf+bb:block=1" -an -c:v libx264 -preset veryfast -crf 23 out.mp4
+```
+
+- `-flags2 +export_mvs`: the H.264 decoder exports the motion vectors.
+- `-export_side_data venc_params`: exports the block info used by `block=1` to draw the macroblocks.
+- `codecview=mv=pf+bf+bb`: draws the arrows of P-frames and B-frames.
+
+### How we verified it
+
+- We ran the command inside the FFmpeg container (FFmpeg 7.1): no errors.
+- We extracted frames at 2 s and 6 s and compared them with the original video: the grid and the arrows only appear in the processed video (`S2/Ejercicio_7/frame_2s.png`, `frame_6s.png`).
+- Common mistakes we checked: without `-flags2 +export_mvs` the video has no arrows and FFmpeg shows no error, and old options like `-debug vis_mb_type` no longer exist in FFmpeg 4.4+.
+
+### Manual fixes
+
+- The video endpoints returned 503 because the video was removed from the Docker image in P1. We mounted `S2/` as a read-only volume in docker-compose.
+- The API waited only 30 s for FFmpeg; this endpoint now uses a 300 s timeout (it takes ~11 s).
+
+### Result
+
+`POST /video/motion-vectors` → 200, a 10 s MP4 (`S2/Ejercicio_7/bbb_motion_vectors.mp4`, not uploaded to GitHub).

@@ -5,6 +5,8 @@ services:
       dockerfile: practice1/Dockerfile
     environment:
       FFMPEG_SERVICE_URL: http://ffmpeg:8081
+    volumes:
+      - ../S2:/app/S2:ro
     ports:
       - "8000:8000"
     depends_on:

@@ -95,12 +95,14 @@ async def _read_upload(file: UploadFile) -> bytes:
     return content
 
 
-async def _ffmpeg_transform(path: str, content: bytes, params: dict[str, str]) -> bytes:
+async def _ffmpeg_transform(
+    path: str, content: bytes, params: dict[str, str], timeout: float = 30.0
+) -> bytes:
     if FFMPEG_SLOTS.locked():
         raise HTTPException(status_code=503, detail="Server busy, try again later")
     async with FFMPEG_SLOTS:
         try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
+            async with httpx.AsyncClient(timeout=timeout) as client:
                 response = await client.post(
                     f"{FFMPEG_SERVICE_URL}{path}",
                     content=content,
@@ -259,6 +261,20 @@ async def video_info(file: Annotated[UploadFile, File(...)]):
 @app.post("/video/tracks")
 async def video_tracks(file: Annotated[UploadFile, File(...)]):
     return await _ffmpeg_json("/track-info", await file.read(), {})
+
+
+@app.post("/video/motion-vectors", response_class=Response)
+async def motion_vectors():
+    if VIDEO_PATH is None:
+        raise HTTPException(status_code=503, detail="Video file not available")
+    result = await _ffmpeg_transform(
+        "/motion-vectors", VIDEO_PATH.read_bytes(), {}, timeout=300.0
+    )
+    return Response(
+        content=result,
+        media_type="video/mp4",
+        headers={"Content-Disposition": 'inline; filename="bbb_motion_vectors.mp4"'},
+    )
 
 
 @app.post("/video/bbb-container", response_class=Response)
