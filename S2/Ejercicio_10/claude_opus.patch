@@ -1,0 +1,94 @@
+diff --git a/practice1/ffmpeg/server.py b/practice1/ffmpeg/server.py
+index e2344d6..acd96ec 100644
+--- a/practice1/ffmpeg/server.py
++++ b/practice1/ffmpeg/server.py
+@@ -92,6 +92,25 @@ def run_motion_vectors(content: bytes) -> bytes:
+         os.unlink(source.name)
+ 
+ 
++def run_thumbnail(content: bytes, second: float) -> bytes:
++    # MP4 input needs a seekable file, so write it to a temp file first
++    source = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
++    try:
++        source.write(content)
++        source.close()
++        command = [
++            "ffmpeg", "-hide_banner", "-loglevel", "error",
++            "-ss", str(second), "-i", source.name,
++            "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1",
++        ]
++        completed = subprocess.run(command, capture_output=True, check=False)
++    finally:
++        os.unlink(source.name)
++    if completed.returncode != 0 or not completed.stdout:
++        raise ValueError(completed.stderr.decode(errors="replace") or "No frame at that second")
++    return completed.stdout
++
++
+ def run_yuv_histogram(content: bytes) -> bytes:
+     source = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
+     try:
+@@ -394,6 +413,11 @@ class FFmpegHandler(BaseHTTPRequestHandler):
+             elif parsed.path == "/motion-vectors":
+                 output = run_motion_vectors(content)
+                 content_type = "video/mp4"
++            elif parsed.path == "/thumbnail":
++                second = float(values.get("second", "0"))
++                if not 0 <= second <= 600:
++                    raise ValueError("Invalid second")
++                output = run_thumbnail(content, second)
+             elif parsed.path == "/yuv-histogram":
+                 output = run_yuv_histogram(content)
+                 content_type = "video/mp4"
+diff --git a/practice1/practice1.py b/practice1/practice1.py
+index fe4a892..e975f27 100644
+--- a/practice1/practice1.py
++++ b/practice1/practice1.py
+@@ -291,6 +291,16 @@ async def yuv_histogram():
+     )
+ 
+ 
++@app.post("/video/thumbnail", response_class=Response)
++async def video_thumbnail(second: Annotated[float, Form(ge=0, le=600, allow_inf_nan=False)]):
++    if VIDEO_PATH is None:
++        raise HTTPException(status_code=503, detail="Video file not available")
++    result = await _ffmpeg_transform(
++        "/thumbnail", VIDEO_PATH.read_bytes(), {"second": str(second)}, timeout=120.0
++    )
++    return Response(content=result, media_type="image/png")
++
++
+ @app.post("/video/gop")
+ async def gop_explorer(
+     gop: Annotated[int, Form(ge=1, le=600)] = 250,
+diff --git a/practice1/tests/test_video.py b/practice1/tests/test_video.py
+index f8d2389..838a6b5 100644
+--- a/practice1/tests/test_video.py
++++ b/practice1/tests/test_video.py
+@@ -114,6 +114,26 @@ def test_gop_invalid_params(client, fake_video):
+     assert client.post("/video/gop", data={"gop": "30", "bframes": "17"}).status_code == 422
+ 
+ 
++def test_thumbnail_ok(client, fake_video, fake_ffmpeg):
++    """Con vídeo -> 200 image/png y llamada a /thumbnail con el segundo."""
++    response = client.post("/video/thumbnail", data={"second": "30"})
++    assert response.status_code == 200
++    assert response.headers["content-type"] == "image/png"
++    assert fake_ffmpeg == [("/thumbnail", {"second": "30.0"})]
++
++
++@pytest.mark.parametrize("second", ["-1", "601", "abc", "nan"])
++def test_thumbnail_invalid(client, fake_video, fake_ffmpeg, second):
++    """Segundo fuera de 0-600 o no numérico -> 422 sin llamar a FFmpeg."""
++    assert client.post("/video/thumbnail", data={"second": second}).status_code == 422
++    assert fake_ffmpeg == []
++
++
++def test_thumbnail_without_video(client, no_video):
++    """Sin VIDEO_PATH -> 503."""
++    assert client.post("/video/thumbnail", data={"second": "5"}).status_code == 503
++
++
+ def test_video_info_passthrough(client, fake_ffmpeg):
+     """POST /video/info devuelve el JSON del servicio y llama a /video-info."""
+     response = client.post(

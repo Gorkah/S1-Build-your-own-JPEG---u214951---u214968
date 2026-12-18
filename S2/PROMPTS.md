@@ -212,3 +212,18 @@ ffprobe -v error -select_streams v:0 -show_entries frame=pict_type,pkt_size -of 
 | 12 | 3 | 300 | 25 | 75 | 200 | 72575 | 11254 | 2240 | 3034 |
 
 Full JSONs and table in `S2/Ejercicio_9/`. The explanation paragraph is written by us in `S2/Ejercicio_9/gop_comparison.md`.
+
+## Prompt 9 — Prompt battle (exercise 10)
+
+> Create a new endpoint POST /video/thumbnail in practice1/practice1.py, using the FFmpeg container like the other video endpoints. It receives a `second` form field (0–600) and returns a PNG image of the Big Buck Bunny frame (S2/) at that second. Return 422 for invalid values and 503 if the video is missing. Add tests in practice1/tests/test_video.py.
+
+The same prompt was given to two AIs from Devin (Claude Opus and SWE-2), each in its own git worktree.
+
+### How we verified it
+
+- 5 acceptance tests written by us before the battle, run on both versions.
+- Each version tested for real with `docker compose up` and `curl` (seconds 0, 30, 60, 599.5, 600 and invalid values).
+
+### Result
+
+Both work at the first attempt and return identical images. Comparison table and verdict in `S2/Ejercicio_10/prompt_battle.md`; generated code in `claude_opus.patch` and `swe2.patch`.

@@ -1,0 +1,100 @@
+diff --git a/practice1/ffmpeg/server.py b/practice1/ffmpeg/server.py
+index e2344d6..f9cacd2 100644
+--- a/practice1/ffmpeg/server.py
++++ b/practice1/ffmpeg/server.py
+@@ -177,6 +177,26 @@ def run_gop(content: bytes, gop: int, bframes: int) -> dict:
+     }
+ 
+ 
++def run_thumbnail(content: bytes, second: float) -> bytes:
++    if not (0 <= second <= 600):
++        raise ValueError("Invalid thumbnail second")
++    source = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
++    try:
++        source.write(content)
++        source.close()
++        command = [
++            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
++            "-ss", str(second), "-i", source.name,
++            "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1",
++        ]
++        completed = subprocess.run(command, capture_output=True, check=False)
++    finally:
++        os.unlink(source.name)
++    if completed.returncode != 0 or not completed.stdout:
++        raise ValueError(completed.stderr.decode(errors="replace") or "Could not extract thumbnail")
++    return completed.stdout
++
++
+ def probe_video(content: bytes) -> dict:
+     source = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
+     try:
+@@ -394,6 +414,8 @@ class FFmpegHandler(BaseHTTPRequestHandler):
+             elif parsed.path == "/motion-vectors":
+                 output = run_motion_vectors(content)
+                 content_type = "video/mp4"
++            elif parsed.path == "/thumbnail":
++                output = run_thumbnail(content, float(values.get("second", "0")))
+             elif parsed.path == "/yuv-histogram":
+                 output = run_yuv_histogram(content)
+                 content_type = "video/mp4"
+diff --git a/practice1/practice1.py b/practice1/practice1.py
+index fe4a892..85ed02a 100644
+--- a/practice1/practice1.py
++++ b/practice1/practice1.py
+@@ -303,6 +303,22 @@ async def gop_explorer(
+     )
+ 
+ 
++@app.post("/video/thumbnail", response_class=Response)
++async def video_thumbnail(
++    second: Annotated[float, Form(ge=0, le=600)] = 0,
++):
++    if VIDEO_PATH is None:
++        raise HTTPException(status_code=503, detail="Video file not available")
++    result = await _ffmpeg_transform(
++        "/thumbnail", VIDEO_PATH.read_bytes(), {"second": str(second)}
++    )
++    return Response(
++        content=result,
++        media_type="image/png",
++        headers={"Content-Disposition": f'inline; filename="bbb_thumb_{second:g}.png"'},
++    )
++
++
+ @app.post("/video/bbb-container", response_class=Response)
+ async def bbb_container():
+     if VIDEO_PATH is None:
+diff --git a/practice1/tests/test_video.py b/practice1/tests/test_video.py
+index f8d2389..fca551b 100644
+--- a/practice1/tests/test_video.py
++++ b/practice1/tests/test_video.py
+@@ -114,6 +114,28 @@ def test_gop_invalid_params(client, fake_video):
+     assert client.post("/video/gop", data={"gop": "30", "bframes": "17"}).status_code == 422
+ 
+ 
++def test_thumbnail_without_video(client, no_video):
++    """Sin VIDEO_PATH -> 503."""
++    response = client.post("/video/thumbnail", data={"second": "5"})
++    assert response.status_code == 503
++
++
++def test_thumbnail_ok(client, fake_video, fake_ffmpeg):
++    """Con vídeo -> 200 image/png y llamada a /thumbnail con second."""
++    response = client.post("/video/thumbnail", data={"second": "5"})
++    assert response.status_code == 200
++    assert response.headers["content-type"] == "image/png"
++    assert "bbb_thumb" in response.headers["content-disposition"]
++    assert fake_ffmpeg == [("/thumbnail", {"second": "5.0"})]
++
++
++@pytest.mark.parametrize("second", ["-1", "601", "abc"])
++def test_thumbnail_invalid_second(client, fake_video, second):
++    """second fuera de [0,600] o no numérico -> 422."""
++    response = client.post("/video/thumbnail", data={"second": second})
++    assert response.status_code == 422
++
++
+ def test_video_info_passthrough(client, fake_ffmpeg):
+     """POST /video/info devuelve el JSON del servicio y llama a /video-info."""
+     response = client.post(
