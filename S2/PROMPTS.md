@@ -149,3 +149,31 @@ ffmpeg -flags2 +export_mvs -export_side_data venc_params -t 10 -i bbb.mp4   -vf 
 ### Result
 
 `POST /video/motion-vectors` → 200, a 10 s MP4 (`S2/Ejercicio_7/bbb_motion_vectors.mp4`, not uploaded to GitHub).
+
+## Prompt 7 — YUV histogram (exercise 8)
+
+> Create a new endpoint POST /video/yuv-histogram in practice1/practice1.py, using the FFmpeg container like the other video endpoints. It must take the first 10 seconds of Big Buck Bunny (S2/) and return an MP4 showing the YUV histogram (use the FFmpeg histogram filter). First tell me the FFmpeg command you will use, then implement it and add a test.
+
+### FFmpeg command
+
+```
+ffmpeg -t 10 -i bbb.mp4 -filter_complex \
+  "[0:v]scale=-2:720,split[v][h]; \
+   [h]histogram=display_mode=stack:level_height=200,scale=-2:720[hist]; \
+   [v][hist]hstack,format=yuv420p" \
+  -an -c:v libx264 -preset veryfast -crf 23 out.mp4
+```
+
+- `split`: one copy of the video is shown, the other goes to the `histogram` filter.
+- `histogram=display_mode=stack`: Y, U and V histograms stacked vertically.
+- `hstack`: video on the left, histograms on the right, both 720 px high.
+
+### How we verified it
+
+- The command runs without errors inside the FFmpeg container.
+- We extracted a frame at 5 s (`S2/Ejercicio_8/frame_5s.png`): the video is on the left and the three histograms on the right. The histogram is computed directly on the YUV input (no RGB conversion before the filter).
+- The result makes sense: in the bright sky scene Y is concentrated on high values, and U and V are narrow peaks around the middle (low saturation colors).
+
+### Result
+
+`POST /video/yuv-histogram` → 200, a 10 s MP4 (`S2/Ejercicio_8/bbb_yuv_histogram.mp4`, not uploaded to GitHub). Tests: 55 passing locally and in Docker.

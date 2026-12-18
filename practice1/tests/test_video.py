@@ -80,6 +80,21 @@ def test_motion_vectors_ok(client, fake_video, fake_ffmpeg):
     assert fake_ffmpeg == [("/motion-vectors", {})]
 
 
+def test_yuv_histogram_without_video(client, no_video):
+    """Sin VIDEO_PATH -> 503."""
+    response = client.post("/video/yuv-histogram")
+    assert response.status_code == 503
+
+
+def test_yuv_histogram_ok(client, fake_video, fake_ffmpeg):
+    """Con vídeo -> 200 video/mp4, nombre inline y llamada a /yuv-histogram."""
+    response = client.post("/video/yuv-histogram")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "video/mp4"
+    assert 'filename="bbb_yuv_histogram.mp4"' in response.headers["content-disposition"]
+    assert fake_ffmpeg == [("/yuv-histogram", {})]
+
+
 def test_video_info_passthrough(client, fake_ffmpeg):
     """POST /video/info devuelve el JSON del servicio y llama a /video-info."""
     response = client.post(

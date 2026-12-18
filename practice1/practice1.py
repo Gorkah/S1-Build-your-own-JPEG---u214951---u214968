@@ -277,6 +277,20 @@ async def motion_vectors():
     )
 
 
+@app.post("/video/yuv-histogram", response_class=Response)
+async def yuv_histogram():
+    if VIDEO_PATH is None:
+        raise HTTPException(status_code=503, detail="Video file not available")
+    result = await _ffmpeg_transform(
+        "/yuv-histogram", VIDEO_PATH.read_bytes(), {}, timeout=300.0
+    )
+    return Response(
+        content=result,
+        media_type="video/mp4",
+        headers={"Content-Disposition": 'inline; filename="bbb_yuv_histogram.mp4"'},
+    )
+
+
 @app.post("/video/bbb-container", response_class=Response)
 async def bbb_container():
     if VIDEO_PATH is None:
