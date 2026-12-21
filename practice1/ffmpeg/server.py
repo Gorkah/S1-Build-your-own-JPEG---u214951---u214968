@@ -12,6 +12,21 @@ import sys
 import tempfile
 
 
+def list_codecs() -> list[str]:
+    completed = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-codecs"],
+        capture_output=True, text=True, check=True, timeout=3,
+    )
+    codecs = re.findall(
+        r"^[ \t]*(?:D[.E]|\.E)[VASDT.][I.][L.][S.][ \t]+([\w.-]+)[ \t]+",
+        completed.stdout,
+        re.MULTILINE,
+    )
+    if not codecs:
+        raise ValueError("FFmpeg reported no available codecs")
+    return codecs
+
+
 def run_ffmpeg(content: bytes, filters: str) -> bytes:
     command = [
         "ffmpeg", "-hide_banner", "-loglevel", "error",
@@ -349,13 +364,26 @@ def battle(content: bytes, target_size: int) -> dict:
 
 class FFmpegHandler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path == "/health":
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(b'{"status":"ok"}')
+        parsed = urlparse(self.path)
+        if parsed.path != "/health":
+            self.send_error(404)
             return
-        self.send_error(404)
+
+        payload = {"status": "ok"}
+        if parse_qs(parsed.query).get("codecs") == ["1"]:
+            try:
+                payload["codecs"] = list_codecs()
+            except (OSError, subprocess.SubprocessError, ValueError) as exc:
+                print(f"[ffmpeg] codec probe failed: {exc}", file=sys.stderr)
+                self.send_error(503, "FFmpeg codec probe failed")
+                return
+
+        output = json.dumps(payload).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(output)))
+        self.end_headers()
+        self.wfile.write(output)
 
     def do_POST(self):
         parsed = urlparse(self.path)

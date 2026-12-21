@@ -68,6 +68,11 @@ class RGBResponse(BaseModel):
     yuv: list[float]
 
 
+class FFmpegHealthResponse(BaseModel):
+    status: Literal["ok"]
+    codecs: list[str] = Field(min_length=1)
+
+
 def _read_image(content: bytes) -> Image.Image:
     try:
         image = Image.open(io.BytesIO(content))
@@ -146,6 +151,22 @@ async def _ffmpeg_json(path: str, content: bytes, params: dict[str, str]) -> dic
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get(
+    "/health/ffmpeg",
+    response_model=FFmpegHealthResponse,
+    responses={502: {"description": "FFmpeg service unavailable"}},
+)
+async def ffmpeg_health():
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            response = await client.get(f"{FFMPEG_SERVICE_URL}/health", params={"codecs": "1"})
+            response.raise_for_status()
+            return FFmpegHealthResponse.model_validate(response.json())
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("FFmpeg health check failed: %s", exc)
+        raise HTTPException(status_code=502, detail="FFmpeg service unavailable") from exc
 
 
 @app.post("/color/rgb-to-yuv", response_model=RGBResponse)
