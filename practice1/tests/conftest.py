@@ -36,14 +36,21 @@ def make_png():
     return _png_bytes
 
 
+class _CallLog(list):
+    """Registro de llamadas al FFmpeg falso: tuplas (path, params); .kwargs por llamada."""
+    kwargs: list[dict]
+
+
 @pytest.fixture
 def fake_ffmpeg(monkeypatch):
     """Sustituye los helpers FFmpeg por falsos que registran (path, params)."""
-    calls = []
+    calls = _CallLog()
+    calls.kwargs = []
     canned_png = _png_bytes(8, 8)
 
     async def fake_transform(path, content, params, **kwargs):
         calls.append((path, dict(params)))
+        calls.kwargs.append(kwargs)
         return canned_png
 
     async def fake_json(path, content, params):

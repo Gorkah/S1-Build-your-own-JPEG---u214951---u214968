@@ -16,6 +16,7 @@ University project on image compression and video transcoding.
 - `/health` checks the API itself. `/health/ffmpeg` checks the adapter and lists available codecs.
 - Public uploads use multipart forms. The API sends raw media bytes and query parameters to the adapter. Keep existing response formats and status codes: `400` for invalid images, `422` for invalid parameters and `502` if FFmpeg is unavailable.
 - Some S2 routes need `S2/bbb_sunflower_1080p_30fps_normal.mp4`, which is not tracked in Git. Use small files for tests.
+- `/video/convert` accepts an uploaded video (max 200 MB) plus `codec` and `bitrate` form fields and returns the video transcoded by the adapter: vp8/vp9 → WebM (libvpx/libvpx-vp9 + opus), h265/av1 → MP4 (libx265/libsvtav1 + aac).
 
 ## Run and test
 

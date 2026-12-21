@@ -1,6 +1,10 @@
 """Tests de los endpoints /video/* (VIDEO_PATH y FFmpeg simulados)."""
 
+import importlib.util
+from pathlib import Path
+
 import pytest
+from fastapi import HTTPException
 
 import practice1
 
@@ -112,6 +116,116 @@ def test_gop_invalid_params(client, fake_video):
     """gop=0 y bframes=17 -> 422."""
     assert client.post("/video/gop", data={"gop": "0", "bframes": "2"}).status_code == 422
     assert client.post("/video/gop", data={"gop": "30", "bframes": "17"}).status_code == 422
+
+
+@pytest.mark.parametrize(("codec", "ext", "media_type"), [
+    ("vp8", "webm", "video/webm"), ("vp9", "webm", "video/webm"),
+    ("h265", "mp4", "video/mp4"), ("av1", "mp4", "video/mp4"),
+])
+def test_convert_ok(client, fake_ffmpeg, codec, ext, media_type):
+    """Conversión a cada códec -> 200 con media type y nombre esperados."""
+    response = client.post(
+        "/video/convert",
+        files={"file": ("clip.mp4", b"fake video", "video/mp4")},
+        data={"codec": codec, "bitrate": "2000"},
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"] == media_type
+    assert f'filename="clip_{codec}.{ext}"' in response.headers["content-disposition"]
+    assert fake_ffmpeg == [("/convert", {"codec": codec, "bitrate": "2000"})]
+    assert fake_ffmpeg.kwargs == [{"timeout": 600.0}]
+
+
+def test_convert_invalid_codec(client):
+    """Códec fuera de la lista -> 422."""
+    response = client.post(
+        "/video/convert",
+        files={"file": ("clip.mp4", b"fake video", "video/mp4")},
+        data={"codec": "wmv3"},
+    )
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("bitrate", ["50", "25000", "abc"])
+def test_convert_invalid_bitrate(client, bitrate):
+    """Bitrate fuera de [100, 20000] o no numérico -> 422."""
+    response = client.post(
+        "/video/convert",
+        files={"file": ("clip.mp4", b"fake video", "video/mp4")},
+        data={"codec": "vp9", "bitrate": bitrate},
+    )
+    assert response.status_code == 422
+
+
+def test_convert_too_large(client, monkeypatch):
+    """Fichero por encima de MAX_VIDEO_UPLOAD_BYTES -> 413."""
+    monkeypatch.setattr(practice1, "MAX_VIDEO_UPLOAD_BYTES", 10)
+    response = client.post(
+        "/video/convert",
+        files={"file": ("clip.mp4", b"x" * 11, "video/mp4")},
+        data={"codec": "vp8"},
+    )
+    assert response.status_code == 413
+
+
+def test_convert_empty_file(client):
+    """Fichero vacío -> 400."""
+    response = client.post(
+        "/video/convert",
+        files={"file": ("clip.mp4", b"", "video/mp4")},
+        data={"codec": "vp8"},
+    )
+    assert response.status_code == 400
+
+
+def test_convert_ffmpeg_error(client, fake_ffmpeg, monkeypatch):
+    """Error del servicio FFmpeg -> 502 propagado."""
+
+    async def failing(path, content, params, **kwargs):
+        raise HTTPException(status_code=502, detail="FFmpeg service unavailable")
+
+    monkeypatch.setattr(practice1, "_ffmpeg_transform", failing)
+    response = client.post(
+        "/video/convert",
+        files={"file": ("clip.mp4", b"fake video", "video/mp4")},
+        data={"codec": "av1"},
+    )
+    assert response.status_code == 502
+
+
+def test_convert_sanitizes_filename(client, fake_ffmpeg):
+    """Un filename con path traversal -> nombre de salida saneado."""
+    response = client.post(
+        "/video/convert",
+        files={"file": ("../../etc/passwd.mp4", b"fake video", "video/mp4")},
+        data={"codec": "vp8"},
+    )
+    assert response.status_code == 200
+    disposition = response.headers["content-disposition"]
+    assert ".." not in disposition and "/" not in disposition.split("filename=")[-1]
+    assert 'filename="passwd_vp8.webm"' in disposition
+
+
+def _load_ffmpeg_server():
+    """Carga ffmpeg/server.py como módulo para probar su validación."""
+    path = Path(__file__).resolve().parents[1] / "ffmpeg" / "server.py"
+    if not path.exists():
+        pytest.skip("ffmpeg/server.py no está en la imagen de la API")
+    spec = importlib.util.spec_from_file_location("ffmpeg_server", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_run_convert_validation():
+    """run_convert rechaza códec y bitrate no permitidos antes de llamar a ffmpeg."""
+    server = _load_ffmpeg_server()
+    with pytest.raises(ValueError):
+        server.run_convert(b"x", "mpeg2", 2000)
+    with pytest.raises(ValueError):
+        server.run_convert(b"x", "vp8", 50)
+    with pytest.raises(ValueError):
+        server.run_convert(b"x", "vp8", 99999)
 
 
 def test_video_info_passthrough(client, fake_ffmpeg):

@@ -7,6 +7,7 @@ import io
 import logging
 import math
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Annotated, Literal
@@ -33,6 +34,7 @@ logger = logging.getLogger(__name__)
 FFMPEG_SERVICE_URL = os.getenv("FFMPEG_SERVICE_URL", "http://ffmpeg:8081")
 VIDEO_NAME = "bbb_sunflower_1080p_30fps_normal.mp4"
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+MAX_VIDEO_UPLOAD_BYTES = 200 * 1024 * 1024
 MAX_PIXELS = 4096 * 4096
 MAX_FFMPEG_JOBS = int(os.getenv("MAX_FFMPEG_JOBS", "4"))
 FFMPEG_SLOTS = asyncio.Semaphore(MAX_FFMPEG_JOBS)
@@ -321,6 +323,43 @@ async def gop_explorer(
         raise HTTPException(status_code=503, detail="Video file not available")
     return await _ffmpeg_json(
         "/gop", VIDEO_PATH.read_bytes(), {"gop": str(gop), "bframes": str(bframes)}
+    )
+
+
+CONVERT_CONTAINERS = {
+    "vp8": ("webm", "video/webm"),
+    "vp9": ("webm", "video/webm"),
+    "h265": ("mp4", "video/mp4"),
+    "av1": ("mp4", "video/mp4"),
+}
+
+
+@app.post("/video/convert", response_class=Response)
+async def convert_video(
+    file: Annotated[UploadFile, File(...)],
+    codec: Annotated[Literal["vp8", "vp9", "h265", "av1"], Form()],
+    bitrate: Annotated[int, Form(ge=100, le=20000)] = 2000,
+):
+    content = await file.read(MAX_VIDEO_UPLOAD_BYTES + 1)
+    if len(content) > MAX_VIDEO_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="File too large")
+    if not content:
+        raise HTTPException(status_code=400, detail="The uploaded file is empty")
+    result = await _ffmpeg_transform(
+        "/convert",
+        content,
+        {"codec": codec, "bitrate": str(bitrate)},
+        timeout=600.0,
+    )
+    # The uploaded filename is attacker-controlled: keep a short, safe stem.
+    stem = re.sub(r"[^A-Za-z0-9_-]", "", Path(file.filename or "").stem)[:50] or "video"
+    extension, media_type = CONVERT_CONTAINERS[codec]
+    return Response(
+        content=result,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{stem}_{codec}.{extension}"'
+        },
     )
 
 

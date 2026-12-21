@@ -5,6 +5,10 @@ S2/**/*.m4a
 S2/**/*.mp3
 S2/**/*.ac3
 
+# Generated videos in P2 exercises
+practice2/**/*.mp4
+practice2/**/*.webm
+
 # Python-generated files
 __pycache__/
 *.py[cod]

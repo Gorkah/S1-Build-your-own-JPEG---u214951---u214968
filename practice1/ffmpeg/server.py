@@ -192,6 +192,48 @@ def run_gop(content: bytes, gop: int, bframes: int) -> dict:
     }
 
 
+CONVERT_CODECS = {
+    # codec -> (output suffix, video encoder args, audio args, extra output args)
+    # "-ac 2" downmixes to stereo: aac rejects sources without a standard
+    # channel layout (e.g. raw "6 channels") and opus benefits from it too.
+    "vp8": ("webm", ["-c:v", "libvpx", "-deadline", "good", "-cpu-used", "4"],
+            ["-c:a", "libopus", "-ac", "2", "-b:a", "128k"], []),
+    "vp9": ("webm", ["-c:v", "libvpx-vp9", "-deadline", "good", "-cpu-used", "4", "-row-mt", "1"],
+            ["-c:a", "libopus", "-ac", "2", "-b:a", "128k"], []),
+    "h265": ("mp4", ["-c:v", "libx265", "-preset", "fast", "-tag:v", "hvc1"],
+             ["-c:a", "aac", "-ac", "2", "-b:a", "128k"], ["-movflags", "+faststart"]),
+    "av1": ("mp4", ["-c:v", "libsvtav1", "-preset", "8"],
+            ["-c:a", "aac", "-ac", "2", "-b:a", "128k"], ["-movflags", "+faststart"]),
+}
+
+
+def run_convert(content: bytes, codec: str, bitrate: int) -> tuple[bytes, str]:
+    if codec not in CONVERT_CODECS:
+        raise ValueError("Invalid codec")
+    if not (100 <= bitrate <= 20000):
+        raise ValueError("Invalid bitrate")
+    suffix, video_args, audio_args, extra_args = CONVERT_CODECS[codec]
+    source = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
+    try:
+        source.write(content)
+        source.close()
+        with tempfile.TemporaryDirectory() as directory:
+            output = os.path.join(directory, f"converted.{suffix}")
+            command = [
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-i", source.name, "-map", "0:v:0", "-map", "0:a:0?",
+                *video_args, "-b:v", f"{bitrate}k", *audio_args, *extra_args,
+                output,
+            ]
+            completed = subprocess.run(command, capture_output=True, check=False, timeout=600)
+            if completed.returncode != 0:
+                raise ValueError(completed.stderr.decode(errors="replace"))
+            with open(output, "rb") as handle:
+                return handle.read(), suffix
+    finally:
+        os.unlink(source.name)
+
+
 def probe_video(content: bytes) -> dict:
     source = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
     try:
@@ -442,6 +484,13 @@ class FFmpegHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(output)
                 return
+            elif parsed.path == "/convert":
+                output, container = run_convert(
+                    content,
+                    values.get("codec", ""),
+                    int(values.get("bitrate", "2000")),
+                )
+                content_type = "video/webm" if container == "webm" else "video/mp4"
             elif parsed.path == "/video-info":
                 output = json.dumps(probe_video(content)).encode()
                 content_type = "application/json"

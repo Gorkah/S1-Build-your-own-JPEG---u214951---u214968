@@ -14,6 +14,7 @@ Our S1 JPEG code (color conversion, chroma subsampling, mini-JPEG, JPEG vs JPEG2
 | `POST /image/chroma` | image + `subsampling` (`4:4:4` / `4:2:2` / `4:2:0`) | PNG after chroma subsampling |
 | `POST /jpeg/encode` | image + `quality` (1–100) | JSON with `size`, `psnr`, `width`, `height` (our S1 mini-JPEG, grayscale) |
 | `POST /battle` | image + `target_size` (bytes) | JSON with `size`, `psnr`, `ssim` and the parameter used for JPEG and JPEG2000 |
+| `POST /video/convert` | video file (≤ 200 MB) + `codec` (`vp8` / `vp9` / `h265` / `av1`) + `bitrate` (100–20000 kbps, default 2000) | converted video (WebM for vp8/vp9, MP4 for h265/av1) |
 
 The API also contains the S2 `/video/*` endpoints. They need `S2/bbb_sunflower_1080p_30fps_normal.mp4`, which is not in the repo (too big) and is not copied into the Docker image, so they return 503 when the file is missing.
 
