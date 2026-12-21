@@ -44,13 +44,14 @@ Files: [`results.md`](ex3/results.md) · [`results.csv`](ex3/results.csv) · [`r
 
 ## Analysis (written by us, without AI)
 
-We can see in the charts that AV1 obtains the best VMAF for the three bitrates targeted but the vantatge decreases as the bitrate increases. AV1 is very interesting if we have low bandwidth connections. AV1 needs aprox 35% less bitrate to obtain the same quality that h265 on that point. Interpolation measure not exact.
+We can see in the charts that AV1 obtains the best VMAF for the three bitrates targeted but the advantage decreases as the bitrate increases. AV1 is very interesting if we have low bandwidth connections. AV1 needs approx. 35% less bitrate than H.265 to obtain the same quality at that point. (Interpolated measure, not exact.)
 
-But in this experiment we have several limitations like vp8 is the oldest codec and presents the worst efficiency in compression and pass the 500kbps bitrate solicitated in a 81,66%
-We didnt have present the decoding.
-Hardware compability of AV1 due to hardware.
-AV1, VP8, VP9 loyalty free but h265 not.
-Dataset only 20 seconds of video.
-For example if we have some real world applications i will chose:
-- AV1 for platforms like netflix, youtube. Also for slow conections, and to save long videos.
-- H264 or VP8 not on the experiment but i will chose for compatibility and old hardware
+But this experiment has several limitations:
+- VP8 is the oldest codec, has the worst compression efficiency and exceeded the requested 500 kbps target by 81.66%.
+- We did not measure decoding.
+- AV1 hardware compatibility (many older devices cannot decode it).
+- AV1, VP8 and VP9 are royalty-free, but H.265 is not.
+- The dataset is only 20 seconds of video.
+For real-world applications we would choose:
+- AV1 for platforms like Netflix or YouTube. Also for slow connections and to store long videos.
+- H.264 (not in the experiment) or VP8 for compatibility and old hardware.
