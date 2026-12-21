@@ -8,6 +8,7 @@ S2/**/*.ac3
 # Generated videos in P2 exercises
 practice2/**/*.mp4
 practice2/**/*.webm
+practice2/ex3/logs/
 
 # Python-generated files
 __pycache__/
