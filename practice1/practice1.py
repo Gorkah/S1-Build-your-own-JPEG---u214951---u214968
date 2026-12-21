@@ -102,6 +102,20 @@ async def _read_upload(file: UploadFile) -> bytes:
     return content
 
 
+async def _read_video_upload(file: UploadFile) -> bytes:
+    content = await file.read(MAX_VIDEO_UPLOAD_BYTES + 1)
+    if len(content) > MAX_VIDEO_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="File too large")
+    if not content:
+        raise HTTPException(status_code=400, detail="The uploaded file is empty")
+    return content
+
+
+def _safe_stem(filename: str | None) -> str:
+    # The uploaded filename is attacker-controlled: keep a short, safe stem.
+    return re.sub(r"[^A-Za-z0-9_-]", "", Path(filename or "").stem)[:50] or "video"
+
+
 async def _ffmpeg_transform(
     path: str, content: bytes, params: dict[str, str], timeout: float = 30.0
 ) -> bytes:
@@ -327,6 +341,7 @@ async def gop_explorer(
 
 
 CONVERT_CONTAINERS = {
+    "h264": ("mp4", "video/mp4"),
     "vp8": ("webm", "video/webm"),
     "vp9": ("webm", "video/webm"),
     "h265": ("mp4", "video/mp4"),
@@ -337,28 +352,42 @@ CONVERT_CONTAINERS = {
 @app.post("/video/convert", response_class=Response)
 async def convert_video(
     file: Annotated[UploadFile, File(...)],
-    codec: Annotated[Literal["vp8", "vp9", "h265", "av1"], Form()],
+    codec: Annotated[Literal["h264", "vp8", "vp9", "h265", "av1"], Form()],
     bitrate: Annotated[int, Form(ge=100, le=20000)] = 2000,
 ):
-    content = await file.read(MAX_VIDEO_UPLOAD_BYTES + 1)
-    if len(content) > MAX_VIDEO_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="File too large")
-    if not content:
-        raise HTTPException(status_code=400, detail="The uploaded file is empty")
+    content = await _read_video_upload(file)
     result = await _ffmpeg_transform(
         "/convert",
         content,
         {"codec": codec, "bitrate": str(bitrate)},
         timeout=600.0,
     )
-    # The uploaded filename is attacker-controlled: keep a short, safe stem.
-    stem = re.sub(r"[^A-Za-z0-9_-]", "", Path(file.filename or "").stem)[:50] or "video"
+    stem = _safe_stem(file.filename)
     extension, media_type = CONVERT_CONTAINERS[codec]
     return Response(
         content=result,
         media_type=media_type,
         headers={
             "Content-Disposition": f'attachment; filename="{stem}_{codec}.{extension}"'
+        },
+    )
+
+
+@app.post("/video/ladder", response_class=Response)
+async def video_ladder(
+    file: Annotated[UploadFile, File(...)],
+    codec: Annotated[Literal["h264", "vp8", "vp9", "h265", "av1"], Form()] = "h264",
+):
+    content = await _read_video_upload(file)
+    result = await _ffmpeg_transform(
+        "/ladder", content, {"codec": codec}, timeout=1800.0
+    )
+    stem = _safe_stem(file.filename)
+    return Response(
+        content=result,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{stem}_{codec}_ladder.zip"'
         },
     )
 

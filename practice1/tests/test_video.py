@@ -119,6 +119,7 @@ def test_gop_invalid_params(client, fake_video):
 
 
 @pytest.mark.parametrize(("codec", "ext", "media_type"), [
+    ("h264", "mp4", "video/mp4"),
     ("vp8", "webm", "video/webm"), ("vp9", "webm", "video/webm"),
     ("h265", "mp4", "video/mp4"), ("av1", "mp4", "video/mp4"),
 ])
@@ -226,6 +227,101 @@ def test_run_convert_validation():
         server.run_convert(b"x", "vp8", 50)
     with pytest.raises(ValueError):
         server.run_convert(b"x", "vp8", 99999)
+
+
+def test_build_encode_args_convert_unchanged():
+    """build_encode_args sin height/gop produce los mismos args que antes."""
+    server = _load_ffmpeg_server()
+    for codec, (suffix, video_args, audio_args, extra_args) in (
+            server.CONVERT_CODECS.items()):
+        out_suffix, args = server.build_encode_args(codec, 2000)
+        assert out_suffix == suffix
+        assert args == [*video_args, "-b:v", "2000k", *audio_args, *extra_args]
+
+
+def test_build_encode_args_ladder_rung():
+    """Una rung de ladder añade scale, maxrate/bufsize y keyframes cada 2 s."""
+    server = _load_ffmpeg_server()
+    suffix, args = server.build_encode_args(
+        "h264", 2500, height=720, gop_seconds=2)
+    assert suffix == "mp4"
+    assert args[args.index("-vf") + 1] == "scale=-2:720"
+    assert args[args.index("-b:v") + 1] == "2500k"
+    assert args[args.index("-maxrate") + 1] == "3750k"
+    assert args[args.index("-bufsize") + 1] == "5000k"
+    assert "n_forced*2" in args[args.index("-force_key_frames") + 1]
+    # Los args de audio y de contenedor de CONVERT_CODECS van al final.
+    _s, _v, audio_args, extra_args = server.CONVERT_CODECS["h264"]
+    assert args[-len(audio_args) - len(extra_args):] == audio_args + extra_args
+
+
+def test_ladder_ok(client, fake_ffmpeg):
+    """La escalera devuelve un ZIP y reenvía el códec al adaptador."""
+    response = client.post(
+        "/video/ladder",
+        files={"file": ("clip.mp4", b"fake video", "video/mp4")},
+        data={"codec": "vp9"},
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/zip"
+    assert 'filename="clip_vp9_ladder.zip"' in response.headers["content-disposition"]
+    assert fake_ffmpeg == [("/ladder", {"codec": "vp9"})]
+    assert fake_ffmpeg.kwargs == [{"timeout": 1800.0}]
+
+
+def test_ladder_default_codec(client, fake_ffmpeg):
+    """Sin códec explícito la escalera usa h264."""
+    client.post(
+        "/video/ladder",
+        files={"file": ("clip.mp4", b"fake video", "video/mp4")},
+    )
+    assert fake_ffmpeg == [("/ladder", {"codec": "h264"})]
+
+
+def test_ladder_invalid_codec(client):
+    """Códec fuera de la lista -> 422."""
+    response = client.post(
+        "/video/ladder",
+        files={"file": ("clip.mp4", b"fake video", "video/mp4")},
+        data={"codec": "wmv3"},
+    )
+    assert response.status_code == 422
+
+
+def test_ladder_empty_file(client):
+    """Fichero vacío -> 400."""
+    response = client.post(
+        "/video/ladder",
+        files={"file": ("clip.mp4", b"", "video/mp4")},
+        data={"codec": "h264"},
+    )
+    assert response.status_code == 400
+
+
+def test_ladder_too_large(client, monkeypatch):
+    """Fichero por encima de MAX_VIDEO_UPLOAD_BYTES -> 413."""
+    monkeypatch.setattr(practice1, "MAX_VIDEO_UPLOAD_BYTES", 10)
+    response = client.post(
+        "/video/ladder",
+        files={"file": ("clip.mp4", b"x" * 11, "video/mp4")},
+        data={"codec": "h264"},
+    )
+    assert response.status_code == 413
+
+
+def test_ladder_ffmpeg_error(client, monkeypatch):
+    """Error del servicio FFmpeg -> 502 propagado."""
+
+    async def failing(path, content, params, **kwargs):
+        raise HTTPException(status_code=502, detail="FFmpeg service unavailable")
+
+    monkeypatch.setattr(practice1, "_ffmpeg_transform", failing)
+    response = client.post(
+        "/video/ladder",
+        files={"file": ("clip.mp4", b"fake video", "video/mp4")},
+        data={"codec": "h264"},
+    )
+    assert response.status_code == 502
 
 
 def test_video_info_passthrough(client, fake_ffmpeg):

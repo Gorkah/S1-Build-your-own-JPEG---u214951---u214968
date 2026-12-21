@@ -1,6 +1,7 @@
 """Small HTTP adapter exposing the FFmpeg operations required by the API."""
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
 import json
 import math
 import os
@@ -10,6 +11,7 @@ from urllib.parse import parse_qs, urlparse
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 
 def list_codecs() -> list[str]:
@@ -196,6 +198,8 @@ CONVERT_CODECS = {
     # codec -> (output suffix, video encoder args, audio args, extra output args)
     # "-ac 2" downmixes to stereo: aac rejects sources without a standard
     # channel layout (e.g. raw "6 channels") and opus benefits from it too.
+    "h264": ("mp4", ["-c:v", "libx264", "-preset", "fast"],
+             ["-c:a", "aac", "-ac", "2", "-b:a", "128k"], ["-movflags", "+faststart"]),
     "vp8": ("webm", ["-c:v", "libvpx", "-deadline", "good", "-cpu-used", "4"],
             ["-c:a", "libopus", "-ac", "2", "-b:a", "128k"], []),
     "vp9": ("webm", ["-c:v", "libvpx-vp9", "-deadline", "good", "-cpu-used", "4", "-row-mt", "1"],
@@ -207,29 +211,121 @@ CONVERT_CODECS = {
 }
 
 
+def _run_ffmpeg(args: list[str], timeout: float = 600.0) -> None:
+    """Runs ffmpeg with the shared flags, raising ValueError on failure."""
+    completed = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args],
+        capture_output=True, check=False, timeout=timeout,
+    )
+    if completed.returncode != 0:
+        raise ValueError(completed.stderr.decode(errors="replace"))
+
+
+def _probe_video_file(path: str) -> dict:
+    """Width, height and duration of the first video stream of a file."""
+    completed = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0",
+         "-show_entries", "stream=codec_type,width,height:format=duration",
+         "-print_format", "json", path],
+        capture_output=True, text=True, check=False,
+    )
+    if completed.returncode != 0:
+        raise ValueError(completed.stderr)
+    data = json.loads(completed.stdout)
+    streams = [s for s in data.get("streams", []) if s.get("codec_type") == "video"]
+    if not streams:
+        raise ValueError("The uploaded file has no video stream")
+    return {
+        "width": streams[0].get("width"),
+        "height": streams[0].get("height"),
+        "duration": float(data.get("format", {}).get("duration") or 0),
+    }
+
+
+def build_encode_args(codec: str, bitrate: int, height: int | None = None,
+                      gop_seconds: int | None = None) -> tuple[str, list[str]]:
+    """Output args for one encode with the CONVERT_CODECS settings.
+
+    ``height`` adds a scale filter and ``gop_seconds`` caps the VBR and
+    forces keyframes every N seconds (encoding-ladder rungs for HLS).
+    """
+    suffix, video_args, audio_args, extra_args = CONVERT_CODECS[codec]
+    args = [*video_args, "-b:v", f"{bitrate}k"]
+    if height is not None:
+        args += ["-vf", f"scale=-2:{height}"]
+    if gop_seconds is not None:
+        args += ["-maxrate", f"{bitrate * 3 // 2}k",
+                 "-bufsize", f"{bitrate * 2}k",
+                 "-force_key_frames", f"expr:gte(t,n_forced*{gop_seconds})"]
+    return suffix, args + audio_args + extra_args
+
+
 def run_convert(content: bytes, codec: str, bitrate: int) -> tuple[bytes, str]:
     if codec not in CONVERT_CODECS:
         raise ValueError("Invalid codec")
     if not (100 <= bitrate <= 20000):
         raise ValueError("Invalid bitrate")
-    suffix, video_args, audio_args, extra_args = CONVERT_CODECS[codec]
+    suffix, output_args = build_encode_args(codec, bitrate)
     source = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
     try:
         source.write(content)
         source.close()
         with tempfile.TemporaryDirectory() as directory:
             output = os.path.join(directory, f"converted.{suffix}")
-            command = [
-                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+            _run_ffmpeg([
                 "-i", source.name, "-map", "0:v:0", "-map", "0:a:0?",
-                *video_args, "-b:v", f"{bitrate}k", *audio_args, *extra_args,
-                output,
-            ]
-            completed = subprocess.run(command, capture_output=True, check=False, timeout=600)
-            if completed.returncode != 0:
-                raise ValueError(completed.stderr.decode(errors="replace"))
+                *output_args, output,
+            ])
             with open(output, "rb") as handle:
                 return handle.read(), suffix
+    finally:
+        os.unlink(source.name)
+
+
+# Encoding ladder: (height, video kbps). Audio is 128k stereo in every rung.
+LADDER = [(1080, 4500), (720, 2500), (480, 1200), (360, 700)]
+
+
+def run_ladder(content: bytes, codec: str) -> bytes:
+    """Encodes every LADDER rung and returns a ZIP plus a ladder.json manifest."""
+    if codec not in CONVERT_CODECS:
+        raise ValueError("Invalid codec")
+    source = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
+    try:
+        source.write(content)
+        source.close()
+        # Rungs taller than the source make no sense; keep at least the last.
+        src_height = _probe_video_file(source.name)["height"] or 0
+        rungs = [(h, b) for h, b in LADDER if h <= src_height] or [LADDER[-1]]
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = []
+            outputs = []
+            for height, kbps in rungs:
+                suffix, output_args = build_encode_args(
+                    codec, kbps, height=height, gop_seconds=2)
+                output = os.path.join(directory, f"{height}p.{suffix}")
+                _run_ffmpeg([
+                    "-i", source.name, "-map", "0:v:0", "-map", "0:a:0?",
+                    *output_args, output,
+                ], timeout=1800)
+                info = _probe_video_file(output)
+                size = os.path.getsize(output)
+                manifest.append({
+                    "height": height,
+                    "width": info["width"],
+                    "target_kbps": kbps,
+                    "actual_kbps": round(
+                        size * 8 / info["duration"] / 1000, 1),
+                    "size_bytes": size,
+                    "file": f"{height}p.{suffix}",
+                })
+                outputs.append(output)
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as bundle:
+                for output in outputs:
+                    bundle.write(output, os.path.basename(output))
+                bundle.writestr("ladder.json", json.dumps(manifest, indent=2))
+            return buffer.getvalue()
     finally:
         os.unlink(source.name)
 
@@ -491,6 +587,9 @@ class FFmpegHandler(BaseHTTPRequestHandler):
                     int(values.get("bitrate", "2000")),
                 )
                 content_type = "video/webm" if container == "webm" else "video/mp4"
+            elif parsed.path == "/ladder":
+                output = run_ladder(content, values.get("codec", "h264"))
+                content_type = "application/zip"
             elif parsed.path == "/video-info":
                 output = json.dumps(probe_video(content)).encode()
                 content_type = "application/json"

@@ -16,7 +16,8 @@ University project on image compression and video transcoding.
 - `/health` checks the API itself. `/health/ffmpeg` checks the adapter and lists available codecs.
 - Public uploads use multipart forms. The API sends raw media bytes and query parameters to the adapter. Keep existing response formats and status codes: `400` for invalid images, `422` for invalid parameters and `502` if FFmpeg is unavailable.
 - Some S2 routes need `S2/bbb_sunflower_1080p_30fps_normal.mp4`, which is not tracked in Git. Use small files for tests.
-- `/video/convert` accepts an uploaded video (max 200 MB) plus `codec` and `bitrate` form fields and returns the video transcoded by the adapter: vp8/vp9 → WebM (libvpx/libvpx-vp9 + opus), h265/av1 → MP4 (libx265/libsvtav1 + aac).
+- `/video/convert` accepts an uploaded video (max 200 MB) plus `codec` and `bitrate` form fields and returns the video transcoded by the adapter: vp8/vp9 → WebM (libvpx/libvpx-vp9 + opus), h264/h265/av1 → MP4 (libx264/libx265/libsvtav1 + aac).
+- `/video/ladder` returns a ZIP with a 1080p/720p/480p/360p encoding ladder (per-rung bitrates in `LADDER` in `ffmpeg/server.py`), keyframes every 2 s so rungs can be packaged as HLS, plus a `ladder.json` manifest. Both endpoints share `build_encode_args` (adapter) and `_read_video_upload`/`_safe_stem` (API).
 
 ## Run and test
 
