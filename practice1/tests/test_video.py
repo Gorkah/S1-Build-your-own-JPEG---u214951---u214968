@@ -1,6 +1,8 @@
 """Tests de los endpoints /video/* (VIDEO_PATH y FFmpeg simulados)."""
 
 import importlib.util
+import io
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -247,8 +249,8 @@ def test_build_encode_args_ladder_rung():
     assert suffix == "mp4"
     assert args[args.index("-vf") + 1] == "scale=-2:720"
     assert args[args.index("-b:v") + 1] == "2500k"
-    assert args[args.index("-maxrate") + 1] == "3750k"
-    assert args[args.index("-bufsize") + 1] == "5000k"
+    assert args[args.index("-maxrate") + 1] == "2750k"
+    assert args[args.index("-bufsize") + 1] == "3750k"
     assert "n_forced*2" in args[args.index("-force_key_frames") + 1]
     # Los args de audio y de contenedor de CONVERT_CODECS van al final.
     _s, _v, audio_args, extra_args = server.CONVERT_CODECS["h264"]
@@ -344,3 +346,189 @@ def test_video_tracks_passthrough(client, fake_ffmpeg):
     assert response.status_code == 200
     assert response.json()["jpeg2000"]["ssim"] == 0.95
     assert fake_ffmpeg == [("/track-info", {})]
+
+
+def _hls_zip(members):
+    """ZIP en memoria con los miembros dados {nombre: contenido}."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, data in members.items():
+            archive.writestr(name, data)
+    return buffer.getvalue()
+
+
+GOOD_MASTER = (
+    "#EXTM3U\n#EXT-X-VERSION:3\n"
+    '#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360,CODECS="avc1.640028,mp4a.40.2"\n'
+    "360p.m3u8\n"
+)
+
+
+@pytest.fixture
+def fake_hls(tmp_path, monkeypatch):
+    """FFmpeg falso que devuelve un bundle HLS y sirve los streams desde tmp."""
+    bundle = _hls_zip({
+        "master.m3u8": GOOD_MASTER,
+        "360p.m3u8": "#EXTM3U\n#EXTINF:2.0,\n360p_000.ts\n#EXT-X-ENDLIST\n",
+        "360p_000.ts": b"fake-ts-segment",
+    })
+    calls = []
+
+    async def fake_transform(path, content, params, **kwargs):
+        calls.append((path, dict(params)))
+        return bundle
+
+    monkeypatch.setattr(practice1, "_ffmpeg_transform", fake_transform)
+    monkeypatch.setattr(practice1, "STREAMS_DIR", tmp_path)
+    monkeypatch.setattr(practice1.streams_app, "directory", str(tmp_path))
+    monkeypatch.setattr(
+        practice1.streams_app, "all_directories", [str(tmp_path)])
+    return calls
+
+
+def test_hls_ok(client, fake_hls, tmp_path):
+    """POST /video/hls extrae el bundle y devuelve las URLs del stream."""
+    response = client.post(
+        "/video/hls",
+        files={"file": ("clip.mp4", b"fake video", "video/mp4")},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert fake_hls == [("/hls", {})]
+    stream_id = body["id"]
+    assert body["master_url"] == f"/streams/{stream_id}/master.m3u8"
+    assert body["player_url"].startswith("/player?src=/streams/")
+    assert body["variants"] == [{"resolution": "640x360", "uri": "360p.m3u8"}]
+    assert (tmp_path / stream_id / "master.m3u8").exists()
+    assert (tmp_path / stream_id / "360p_000.ts").exists()
+
+    # Los ficheros extraídos se sirven en /streams/.
+    served = client.get(body["master_url"])
+    assert served.status_code == 200
+    assert served.text == GOOD_MASTER
+
+
+def test_hls_rejects_malicious_zip(client, tmp_path, monkeypatch):
+    """Miembros fuera de .m3u8/.ts o con traversal -> 502, nada escrito."""
+    bundle = _hls_zip({
+        "master.m3u8": GOOD_MASTER,
+        "../evil.ts": b"x",
+    })
+
+    async def fake_transform(path, content, params, **kwargs):
+        return bundle
+
+    monkeypatch.setattr(practice1, "_ffmpeg_transform", fake_transform)
+    monkeypatch.setattr(practice1, "STREAMS_DIR", tmp_path)
+    response = client.post(
+        "/video/hls",
+        files={"file": ("clip.mp4", b"fake video", "video/mp4")},
+    )
+    assert response.status_code == 502
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_hls_rejects_script_member(client, tmp_path, monkeypatch):
+    """Un miembro que no es .m3u8 ni .ts -> 502."""
+    bundle = _hls_zip({"master.m3u8": GOOD_MASTER, "evil.sh": b"x"})
+
+    async def fake_transform(path, content, params, **kwargs):
+        return bundle
+
+    monkeypatch.setattr(practice1, "_ffmpeg_transform", fake_transform)
+    monkeypatch.setattr(practice1, "STREAMS_DIR", tmp_path)
+    response = client.post(
+        "/video/hls",
+        files={"file": ("clip.mp4", b"fake video", "video/mp4")},
+    )
+    assert response.status_code == 502
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_hls_empty_file(client):
+    """Fichero vacío -> 400."""
+    response = client.post(
+        "/video/hls",
+        files={"file": ("clip.mp4", b"", "video/mp4")},
+    )
+    assert response.status_code == 400
+
+
+def test_hls_too_large(client, monkeypatch):
+    """Fichero por encima de MAX_VIDEO_UPLOAD_BYTES -> 413."""
+    monkeypatch.setattr(practice1, "MAX_VIDEO_UPLOAD_BYTES", 10)
+    response = client.post(
+        "/video/hls",
+        files={"file": ("clip.mp4", b"x" * 11, "video/mp4")},
+    )
+    assert response.status_code == 413
+
+
+def test_player_serves_html(client):
+    """GET /player devuelve la página con hls.js."""
+    response = client.get("/player")
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+    assert "hls.js" in response.text
+
+
+def test_hls_variant_ignores_tiny_tail(tmp_path):
+    """Un segmento final de <1 s no infla el BANDWIDTH del master."""
+    server = _load_ffmpeg_server()
+    (tmp_path / "360p.m3u8").write_text(
+        "#EXTM3U\n#EXTINF:2.0,\n360p_000.ts\n"
+        "#EXTINF:2.0,\n360p_001.ts\n#EXTINF:0.033,\n360p_002.ts\n")
+    for name, size in (("360p_000.ts", 400_000),
+                       ("360p_001.ts", 400_000),
+                       ("360p_002.ts", 100_000)):
+        (tmp_path / name).write_bytes(b"x" * size)
+    rung = {"height": 360, "width": 640, "profile": "High", "level": 30,
+            "actual_kbps": 1600.0}
+    variant = server._hls_variant(str(tmp_path), rung, "360p.m3u8")
+    # 400_000*8/2.0 = 1.6 Mbps; la cola de 0.033 s daría ~24 Mbps.
+    assert variant["bandwidth"] == 1_600_000
+    assert variant["average_bandwidth"] == int(900_000 * 8 / 4.033)
+    assert variant["codecs"] == "avc1.64001e,mp4a.40.2"
+
+
+def test_build_master_playlist():
+    """La master playlist ordena de mayor a menor y declara cada variante."""
+    server = _load_ffmpeg_server()
+    variants = [
+        {"height": 360, "width": 640, "bandwidth": 800000,
+         "average_bandwidth": 700000, "codecs": "avc1.640028,mp4a.40.2",
+         "uri": "360p.m3u8"},
+        {"height": 1080, "width": 1920, "bandwidth": 5000000,
+         "average_bandwidth": 4500000, "codecs": "avc1.640028,mp4a.40.2",
+         "uri": "1080p.m3u8"},
+    ]
+    text = server.build_master_playlist(variants)
+    lines = text.strip().split("\n")
+    assert lines[:2] == ["#EXTM3U", "#EXT-X-VERSION:3"]
+    assert lines[2].startswith("#EXT-X-STREAM-INF:BANDWIDTH=5000000")
+    assert "RESOLUTION=1920x1080" in lines[2]
+    assert 'CODECS="avc1.640028,mp4a.40.2"' in lines[2]
+    assert lines[3] == "1080p.m3u8"
+    assert "RESOLUTION=640x360" in lines[4]
+    assert lines[5] == "360p.m3u8"
+
+
+@pytest.mark.parametrize("endpoint", ["/video/info", "/video/tracks"])
+def test_video_upload_endpoints_reject_empty_file(client, endpoint):
+    """Los endpoints que inspeccionan vídeos rechazan archivos vacíos."""
+    response = client.post(
+        endpoint,
+        files={"file": ("v.mp4", b"", "video/mp4")},
+    )
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize("endpoint", ["/video/info", "/video/tracks"])
+def test_video_upload_endpoints_reject_oversized_file(client, monkeypatch, endpoint):
+    """Los endpoints que inspeccionan vídeos aplican el límite común."""
+    monkeypatch.setattr(practice1, "MAX_VIDEO_UPLOAD_BYTES", 10)
+    response = client.post(
+        endpoint,
+        files={"file": ("v.mp4", b"x" * 11, "video/mp4")},
+    )
+    assert response.status_code == 413

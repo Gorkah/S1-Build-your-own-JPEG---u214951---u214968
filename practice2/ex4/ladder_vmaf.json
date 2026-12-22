@@ -4,43 +4,43 @@
       "height": 1080,
       "width": 1920,
       "target_kbps": 4500,
-      "actual_kbps": 5324.0,
-      "size_bytes": 13354050,
+      "actual_kbps": 4270.0,
+      "size_bytes": 10710223,
       "file": "1080p.mp4",
-      "vmaf_mean": 96.188,
-      "vmaf_min": 89.582
+      "vmaf_mean": 95.163,
+      "vmaf_min": 87.719
     },
     {
       "height": 720,
       "width": 1280,
       "target_kbps": 2500,
-      "actual_kbps": 3123.1,
-      "size_bytes": 7833461,
+      "actual_kbps": 2498.1,
+      "size_bytes": 6265825,
       "file": "720p.mp4",
-      "vmaf_mean": 88.101,
-      "vmaf_min": 79.962
+      "vmaf_mean": 86.961,
+      "vmaf_min": 77.149
     },
     {
       "height": 480,
       "width": 854,
       "target_kbps": 1200,
-      "actual_kbps": 1669.8,
-      "size_bytes": 4188250,
+      "actual_kbps": 1302.0,
+      "size_bytes": 3265781,
       "file": "480p.mp4",
-      "vmaf_mean": 75.064,
-      "vmaf_min": 59.678
+      "vmaf_mean": 73.082,
+      "vmaf_min": 13.404
     },
     {
       "height": 360,
       "width": 640,
       "target_kbps": 700,
-      "actual_kbps": 1033.1,
-      "size_bytes": 2591275,
+      "actual_kbps": 828.1,
+      "size_bytes": 2077099,
       "file": "360p.mp4",
-      "vmaf_mean": 61.637,
-      "vmaf_min": 42.269
+      "vmaf_mean": 59.411,
+      "vmaf_min": 1.6
     }
   ],
-  "total_kbps": 11150.0,
-  "vmaf_average": 80.248
+  "total_kbps": 8898.2,
+  "vmaf_average": 78.654
 }

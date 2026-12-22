@@ -4,8 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import mimetypes
 import os
+import re
+import shutil
 import sys
+import uuid
+import zipfile
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -13,7 +18,8 @@ import numpy as np
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
 from api.images import to_png
@@ -26,7 +32,9 @@ from api.settings import (
     cors_origins,
     find_s1_dir,
     find_video,
+    streams_dir,
 )
+from api.streams import extract_hls_bundle
 from api.uploads import read_image, read_image_upload, read_video_upload, safe_stem
 
 S1_DIR = find_s1_dir(__file__)
@@ -50,6 +58,11 @@ MAX_PIXELS = DEFAULT_MAX_PIXELS
 MAX_FFMPEG_JOBS = int(os.getenv("MAX_FFMPEG_JOBS", "4"))
 FFMPEG_SLOTS = asyncio.Semaphore(MAX_FFMPEG_JOBS)
 VIDEO_PATH = find_video(__file__)
+# HLS bundles produced by /video/hls are unpacked here and served statically.
+STREAMS_DIR = streams_dir(__file__)
+# Windows' mimetypes registry does not always know the HLS types.
+mimetypes.add_type("application/vnd.apple.mpegurl", ".m3u8")
+mimetypes.add_type("video/mp2t", ".ts")
 
 
 def _read_image(content: bytes) -> Image.Image:
@@ -240,12 +253,12 @@ async def change_video_chroma(
 
 @app.post("/video/info")
 async def video_info(file: Annotated[UploadFile, File(...)]):
-    return await _ffmpeg_json("/video-info", await file.read(), {})
+    return await _ffmpeg_json("/video-info", await _read_video_upload(file), {})
 
 
 @app.post("/video/tracks")
 async def video_tracks(file: Annotated[UploadFile, File(...)]):
-    return await _ffmpeg_json("/track-info", await file.read(), {})
+    return await _ffmpeg_json("/track-info", await _read_video_upload(file), {})
 
 
 @app.post("/video/motion-vectors", response_class=Response)
@@ -340,6 +353,39 @@ async def video_ladder(
     )
 
 
+@app.post("/video/hls")
+async def video_hls(file: Annotated[UploadFile, File(...)]):
+    content = await _read_video_upload(file)
+    bundle = await _ffmpeg_transform("/hls", content, {}, timeout=1800.0)
+    stream_id = uuid.uuid4().hex
+    destination = STREAMS_DIR / stream_id
+    try:
+        extract_hls_bundle(bundle, destination)
+        if not (destination / "master.m3u8").exists():
+            raise ValueError("Stream bundle has no master.m3u8")
+    except (ValueError, zipfile.BadZipFile):
+        shutil.rmtree(destination, ignore_errors=True)
+        raise HTTPException(status_code=502, detail="Invalid stream bundle")
+    master = (destination / "master.m3u8").read_text()
+    variants = [
+        {"resolution": resolution, "uri": uri}
+        for resolution, uri in re.findall(
+            r"#EXT-X-STREAM-INF:[^\n]*RESOLUTION=(\d+x\d+)[^\n]*\n([^\n]+)",
+            master)
+    ]
+    return {
+        "id": stream_id,
+        "master_url": f"/streams/{stream_id}/master.m3u8",
+        "player_url": f"/player?src=/streams/{stream_id}/master.m3u8",
+        "variants": variants,
+    }
+
+
+@app.get("/player", response_class=FileResponse)
+async def player():
+    return FileResponse(Path(__file__).resolve().parent / "static" / "player.html")
+
+
 @app.post("/video/bbb-container", response_class=Response)
 async def bbb_container():
     if VIDEO_PATH is None:
@@ -350,3 +396,9 @@ async def bbb_container():
         media_type="video/mp4",
         headers={"Content-Disposition": 'attachment; filename="bbb_20s_4tracks.mp4"'},
     )
+
+
+# Static mount for the HLS bundles produced by /video/hls.
+STREAMS_DIR.mkdir(parents=True, exist_ok=True)
+streams_app = StaticFiles(directory=str(STREAMS_DIR))
+app.mount("/streams", streams_app, name="streams")

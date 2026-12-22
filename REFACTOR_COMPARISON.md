@@ -18,23 +18,35 @@ can patch FFmpeg calls correctly.
 
 ## Measurements
 
-Measurements were taken on the Python files in `practice1`, `S1` and
-`practice2`, excluding virtual environments, caches and generated media. The
-line categories use the same blank/comment/code classification as `cloc`.
-The official `cloc` executable could not run in this Windows environment because
-its Perl runtime is not installed, so the counts below were produced with the
-same categories and recorded explicitly rather than hiding that limitation.
+Measurements compare the commit before the refactor (`25b4d45~1`) with the refactor commit (`25b4d45`).
 
-| Scope | Version | Files | Code | Blank | Comments | Total |
-|---|---:|---:|---:|---:|---:|---:|
-| `practice1` production | Before | 2 | 910 | 117 | 11 | 1,038 |
-| `practice1` production | After | 7 | 959 | 148 | 9 | 1,116 |
-| All selected project Python | Before | 26 | 2,628 | 555 | 29 | 3,212 |
-| All selected project Python | After | 31 | 2,678 | 587 | 27 | 3,292 |
+### `git diff --stat 25b4d45~1 25b4d45`
 
-The small increase is intentional: the API gained five focused modules instead
-of keeping configuration, validation and serialization in one file. The main
-facade itself fell from 419 to 352 physical lines.
+```text
+ REFACTOR_COMPARISON.md    |  74 ++++++++++++++++++++++++
+ S1/first_seminar.py       |   2 +
+ practice1/Dockerfile      |   1 +
+ practice1/api/__init__.py |   1 +
+ practice1/api/images.py   |  13 +++++
+ practice1/api/models.py   |  38 ++++++++++++
+ practice1/api/settings.py |  44 ++++++++++++++
+ practice1/api/uploads.py  |  49 ++++++++++++++++
+ practice1/practice1.py    | 143 ++++++++++++----------------------------------
+ 9 files changed, 260 insertions(+), 105 deletions(-)
+```
+
+### Lines of code (`cloc`)
+
+Measured with the official `cloc` (Docker image `aldanial/cloc`, Python only), on a `git archive` of each commit.
+
+| Scope | Version | Files | Code | Blank | Comments |
+|---|---|---:|---:|---:|---:|
+| `practice1` production (no tests) | Before | 2 | 901 | 117 | 20 |
+| `practice1` production (no tests) | After | 7 | 940 | 148 | 28 |
+| `practice1` + `S1` + `practice2` Python | Before | 26 | 2,491 | 555 | 166 |
+| `practice1` + `S1` + `practice2` Python | After | 31 | 2,531 | 587 | 174 |
+
+The code grows by about 4 % (+39 lines in `practice1`): the API was split into five focused modules instead of one file, which adds imports and module headers. The main file `practice1.py` drops from 419 to 352 physical lines.
 
 ### Test coverage
 

@@ -18,6 +18,7 @@ University project on image compression and video transcoding.
 - Some S2 routes need `S2/bbb_sunflower_1080p_30fps_normal.mp4`, which is not tracked in Git. Use small files for tests.
 - `/video/convert` accepts an uploaded video (max 200 MB) plus `codec` and `bitrate` form fields and returns the video transcoded by the adapter: vp8/vp9 → WebM (libvpx/libvpx-vp9 + opus), h264/h265/av1 → MP4 (libx264/libx265/libsvtav1 + aac).
 - `/video/ladder` returns a ZIP with a 1080p/720p/480p/360p encoding ladder (per-rung bitrates in `LADDER` in `ffmpeg/server.py`), keyframes every 2 s so rungs can be packaged as HLS, plus a `ladder.json` manifest. Both endpoints share `build_encode_args` (adapter) and `_read_video_upload`/`_safe_stem` (API).
+- `/video/hls` packages the H.264 ladder as VOD HLS (2 s `.ts` segments + `master.m3u8`), unzips it into `streams/<id>/` (safe flat-member extraction in `api/streams.py`) and serves it at `/streams/`; `GET /player` is an hls.js page that displays the active rendition.
 
 ## Run and test
 

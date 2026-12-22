@@ -16,6 +16,8 @@ Our S1 JPEG code (color conversion, chroma subsampling, mini-JPEG, JPEG vs JPEG2
 | `POST /battle` | image + `target_size` (bytes) | JSON with `size`, `psnr`, `ssim` and the parameter used for JPEG and JPEG2000 |
 | `POST /video/convert` | video file (≤ 200 MB) + `codec` (`h264` / `vp8` / `vp9` / `h265` / `av1`) + `bitrate` (100–20000 kbps, default 2000) | converted video (WebM for vp8/vp9, MP4 for h264/h265/av1) |
 | `POST /video/ladder` | video file (≤ 200 MB) + `codec` (same list, default `h264`) | ZIP with a 1080p/720p/480p/360p encoding ladder + `ladder.json` manifest |
+| `POST /video/hls` | video file (≤ 200 MB) | JSON with `master_url`/`player_url`; the HLS ladder (VOD, 2 s segments) is served under `/streams/<id>/` |
+| `GET /player` | `?src=/streams/<id>/master.m3u8` | HTML player (hls.js) that shows the rendition playing |
 
 The API also contains the S2 `/video/*` endpoints. They need `S2/bbb_sunflower_1080p_30fps_normal.mp4`, which is not in the repo (too big) and is not copied into the Docker image, so they return 503 when the file is missing.
 
