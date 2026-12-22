@@ -307,12 +307,12 @@ async def change_video_chroma(
 
 @app.post("/video/info")
 async def video_info(file: Annotated[UploadFile, File(...)]):
-    return await _ffmpeg_json("/video-info", await file.read(), {})
+    return await _ffmpeg_json("/video-info", await _read_video_upload(file), {})
 
 
 @app.post("/video/tracks")
 async def video_tracks(file: Annotated[UploadFile, File(...)]):
-    return await _ffmpeg_json("/track-info", await file.read(), {})
+    return await _ffmpeg_json("/track-info", await _read_video_upload(file), {})
 
 
 @app.post("/video/motion-vectors", response_class=Response)
