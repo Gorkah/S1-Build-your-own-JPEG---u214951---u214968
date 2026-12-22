@@ -511,3 +511,24 @@ def test_build_master_playlist():
     assert lines[3] == "1080p.m3u8"
     assert "RESOLUTION=640x360" in lines[4]
     assert lines[5] == "360p.m3u8"
+
+
+@pytest.mark.parametrize("endpoint", ["/video/info", "/video/tracks"])
+def test_video_upload_endpoints_reject_empty_file(client, endpoint):
+    """Los endpoints que inspeccionan vídeos rechazan archivos vacíos."""
+    response = client.post(
+        endpoint,
+        files={"file": ("v.mp4", b"", "video/mp4")},
+    )
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize("endpoint", ["/video/info", "/video/tracks"])
+def test_video_upload_endpoints_reject_oversized_file(client, monkeypatch, endpoint):
+    """Los endpoints que inspeccionan vídeos aplican el límite común."""
+    monkeypatch.setattr(practice1, "MAX_VIDEO_UPLOAD_BYTES", 10)
+    response = client.post(
+        endpoint,
+        files={"file": ("v.mp4", b"x" * 11, "video/mp4")},
+    )
+    assert response.status_code == 413
