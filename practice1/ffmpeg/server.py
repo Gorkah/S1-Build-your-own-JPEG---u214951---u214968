@@ -254,8 +254,8 @@ def build_encode_args(codec: str, bitrate: int, height: int | None = None,
     if height is not None:
         args += ["-vf", f"scale=-2:{height}"]
     if gop_seconds is not None:
-        args += ["-maxrate", f"{bitrate * 3 // 2}k",
-                 "-bufsize", f"{bitrate * 2}k",
+        args += ["-maxrate", f"{bitrate * 11 // 10}k",
+                 "-bufsize", f"{bitrate * 3 // 2}k",
                  "-force_key_frames", f"expr:gte(t,n_forced*{gop_seconds})"]
     return suffix, args + audio_args + extra_args
 

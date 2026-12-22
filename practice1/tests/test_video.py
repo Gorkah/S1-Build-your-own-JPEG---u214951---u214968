@@ -247,8 +247,8 @@ def test_build_encode_args_ladder_rung():
     assert suffix == "mp4"
     assert args[args.index("-vf") + 1] == "scale=-2:720"
     assert args[args.index("-b:v") + 1] == "2500k"
-    assert args[args.index("-maxrate") + 1] == "3750k"
-    assert args[args.index("-bufsize") + 1] == "5000k"
+    assert args[args.index("-maxrate") + 1] == "2750k"
+    assert args[args.index("-bufsize") + 1] == "3750k"
     assert "n_forced*2" in args[args.index("-force_key_frames") + 1]
     # Los args de audio y de contenedor de CONVERT_CODECS van al final.
     _s, _v, audio_args, extra_args = server.CONVERT_CODECS["h264"]
