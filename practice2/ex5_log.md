@@ -30,4 +30,8 @@
 2. Use the "Cap bandwidth" select (or the quality buttons) to force a lower level; the overlay shows the switch (e.g. "Playing: 1080p" → "Playing: 360p") and it is logged with a timestamp.
 3. Record with ScreenToGif or Xbox Game Bar (Win+Alt+R) and save it as `practice2/ex5/quality_switch.gif`.
 
-Recording: _TODO_ (`practice2/ex5/quality_switch.gif`)
+## Recording
+
+![HLS player switching quality](ex5/quality_switch.gif)
+
+[`ex5/quality_switch.gif`](ex5/quality_switch.gif): Player forced to 1080p → 360p → 720p → 480p → 1080p with the quality buttons. 
