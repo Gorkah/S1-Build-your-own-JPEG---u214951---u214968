@@ -18,4 +18,4 @@ We will merge we have read the issue, the diff and the AI review.
 - The change is very small aprox. 2 lines but important for security and user experience.
 - It's tested and passed all the tests.
 - We can agree the AI review that the issue only is part solved because checking the file is really a video occurs later, in the FFMPEG container, but this is not a security problem.
-- We don't accpet finding the #3 in this PR, because it would change the image endpoints that are unrelated to that issue.
+- We don't accept finding the #3 in this PR, because it would change the image endpoints that are unrelated to that issue.
