@@ -15,6 +15,7 @@ from typing import Annotated, Literal
 import numpy as np
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator
 from PIL import Image
@@ -30,6 +31,20 @@ if str(S1_DIR) not in sys.path:
 from services.jpeg_image_codec import JPEGImageCodec  # noqa: E402
 
 app = FastAPI(title="S1 Practice 1 API", version="1.0.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        origin.strip()
+        for origin in os.getenv(
+            "FRONTEND_ORIGINS",
+            "http://localhost:5173,http://127.0.0.1:5173",
+        ).split(",")
+        if origin.strip()
+    ],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 logger = logging.getLogger(__name__)
 FFMPEG_SERVICE_URL = os.getenv("FFMPEG_SERVICE_URL", "http://ffmpeg:8081")
 VIDEO_NAME = "bbb_sunflower_1080p_30fps_normal.mp4"
