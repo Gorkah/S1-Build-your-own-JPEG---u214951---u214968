@@ -1,5 +1,7 @@
 """Backward-compatible entry point for the original S1 seminar script."""
 
+import subprocess
+
 from app.main import main
 from services import (
     ColorTranslation,

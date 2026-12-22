@@ -19,6 +19,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 # docker build -f practice1/Dockerfile .
 # Copy the code last: it is what changes most often
 COPY S1/services ./S1/services
+COPY practice1/api ./api
 COPY practice1/pytest.ini .
 COPY practice1/tests ./tests
 COPY practice1/practice1.py .
