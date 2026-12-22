@@ -42,3 +42,9 @@ def cors_origins() -> list[str]:
         "http://localhost:5173,http://127.0.0.1:5173",
     )
     return [origin.strip() for origin in configured.split(",") if origin.strip()]
+
+
+def streams_dir(module_file: str | Path) -> Path:
+    """Directory where /video/hls bundles are unpacked and served."""
+    return Path(os.getenv(
+        "STREAMS_DIR", Path(module_file).resolve().parent / "streams"))

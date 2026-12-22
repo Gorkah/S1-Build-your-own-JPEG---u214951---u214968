@@ -225,7 +225,8 @@ def _probe_video_file(path: str) -> dict:
     """Width, height and duration of the first video stream of a file."""
     completed = subprocess.run(
         ["ffprobe", "-v", "error", "-select_streams", "v:0",
-         "-show_entries", "stream=codec_type,width,height:format=duration",
+         "-show_entries", "stream=codec_type,width,height,profile,level"
+         ":format=duration",
          "-print_format", "json", path],
         capture_output=True, text=True, check=False,
     )
@@ -238,6 +239,8 @@ def _probe_video_file(path: str) -> dict:
     return {
         "width": streams[0].get("width"),
         "height": streams[0].get("height"),
+        "profile": streams[0].get("profile"),
+        "level": streams[0].get("level"),
         "duration": float(data.get("format", {}).get("duration") or 0),
     }
 
@@ -286,6 +289,37 @@ def run_convert(content: bytes, codec: str, bitrate: int) -> tuple[bytes, str]:
 LADDER = [(1080, 4500), (720, 2500), (480, 1200), (360, 700)]
 
 
+def _encode_ladder(source_path: str, codec: str, directory: str) -> list[dict]:
+    """Encodes every applicable LADDER rung of ``source_path`` into
+    ``directory``. Returns one manifest entry per rung including its path."""
+    # Rungs taller than the source make no sense; keep at least the last.
+    src_height = _probe_video_file(source_path)["height"] or 0
+    rungs = [(h, b) for h, b in LADDER if h <= src_height] or [LADDER[-1]]
+    manifest = []
+    for height, kbps in rungs:
+        suffix, output_args = build_encode_args(
+            codec, kbps, height=height, gop_seconds=2)
+        output = os.path.join(directory, f"{height}p.{suffix}")
+        _run_ffmpeg([
+            "-i", source_path, "-map", "0:v:0", "-map", "0:a:0?",
+            *output_args, output,
+        ], timeout=1800)
+        info = _probe_video_file(output)
+        size = os.path.getsize(output)
+        manifest.append({
+            "height": height,
+            "width": info["width"],
+            "profile": info["profile"],
+            "level": info["level"],
+            "target_kbps": kbps,
+            "actual_kbps": round(size * 8 / info["duration"] / 1000, 1),
+            "size_bytes": size,
+            "file": f"{height}p.{suffix}",
+            "path": output,
+        })
+    return manifest
+
+
 def run_ladder(content: bytes, codec: str) -> bytes:
     """Encodes every LADDER rung and returns a ZIP plus a ladder.json manifest."""
     if codec not in CONVERT_CODECS:
@@ -294,37 +328,92 @@ def run_ladder(content: bytes, codec: str) -> bytes:
     try:
         source.write(content)
         source.close()
-        # Rungs taller than the source make no sense; keep at least the last.
-        src_height = _probe_video_file(source.name)["height"] or 0
-        rungs = [(h, b) for h, b in LADDER if h <= src_height] or [LADDER[-1]]
         with tempfile.TemporaryDirectory() as directory:
-            manifest = []
-            outputs = []
-            for height, kbps in rungs:
-                suffix, output_args = build_encode_args(
-                    codec, kbps, height=height, gop_seconds=2)
-                output = os.path.join(directory, f"{height}p.{suffix}")
-                _run_ffmpeg([
-                    "-i", source.name, "-map", "0:v:0", "-map", "0:a:0?",
-                    *output_args, output,
-                ], timeout=1800)
-                info = _probe_video_file(output)
-                size = os.path.getsize(output)
-                manifest.append({
-                    "height": height,
-                    "width": info["width"],
-                    "target_kbps": kbps,
-                    "actual_kbps": round(
-                        size * 8 / info["duration"] / 1000, 1),
-                    "size_bytes": size,
-                    "file": f"{height}p.{suffix}",
-                })
-                outputs.append(output)
+            manifest = _encode_ladder(source.name, codec, directory)
+            public = [{key: value for key, value in rung.items()
+                       if key not in {"path", "profile", "level"}}
+                      for rung in manifest]
             buffer = io.BytesIO()
             with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as bundle:
-                for output in outputs:
-                    bundle.write(output, os.path.basename(output))
-                bundle.writestr("ladder.json", json.dumps(manifest, indent=2))
+                for rung in manifest:
+                    bundle.write(rung["path"], rung["file"])
+                bundle.writestr("ladder.json", json.dumps(public, indent=2))
+            return buffer.getvalue()
+    finally:
+        os.unlink(source.name)
+
+
+def build_master_playlist(variants: list[dict]) -> str:
+    """master.m3u8 text; variants are emitted highest resolution first."""
+    lines = ["#EXTM3U", "#EXT-X-VERSION:3"]
+    for variant in sorted(variants, key=lambda v: v["height"], reverse=True):
+        lines.append(
+            f'#EXT-X-STREAM-INF:BANDWIDTH={variant["bandwidth"]},'
+            f'AVERAGE-BANDWIDTH={variant["average_bandwidth"]},'
+            f'RESOLUTION={variant["width"]}x{variant["height"]},'
+            f'CODECS="{variant["codecs"]}"')
+        lines.append(variant["uri"])
+    return "\n".join(lines) + "\n"
+
+
+# H.264 profile_idc for the CODECS attribute of master playlists.
+H264_PROFILES = {"Baseline": "42", "Main": "4d", "High": "64"}
+
+
+def _hls_variant(directory: str, rung: dict, playlist: str) -> dict:
+    """BANDWIDTH/AVERAGE-BANDWIDTH/CODECS of one variant, from its segments."""
+    durations = [float(x) for x in re.findall(
+        r"#EXTINF:([\d.]+)", open(os.path.join(directory, playlist)).read())]
+    segments = sorted(f for f in os.listdir(directory)
+                      if re.fullmatch(rf"{rung['height']}p_\d+\.ts", f))
+    sizes = [os.path.getsize(os.path.join(directory, s)) for s in segments]
+    total_seconds = sum(durations) or 1
+    average = sum(sizes) * 8 / total_seconds
+    # Peak ignores sub-second tail segments (a 1-frame tail would report a
+    # huge bits/s and break ABR level choice in hls.js).
+    full = [size * 8 / duration for size, duration in zip(sizes, durations)
+            if duration >= 1.0]
+    peak = max(full) if full else average
+    profile = H264_PROFILES.get(rung.get("profile"), "64")
+    level = int(rung.get("level") or 40)
+    return {
+        "height": rung["height"],
+        "width": rung["width"],
+        "bandwidth": int(peak),
+        "average_bandwidth": int(average),
+        "codecs": f"avc1.{profile}00{level:02x},mp4a.40.2",
+        "uri": playlist,
+    }
+
+
+def run_hls(content: bytes) -> bytes:
+    """H.264 ladder packaged as VOD HLS (rungs + master), returned as a ZIP."""
+    source = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
+    try:
+        source.write(content)
+        source.close()
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = _encode_ladder(source.name, "h264", directory)
+            variants = []
+            for rung in manifest:
+                playlist = f"{rung['height']}p.m3u8"
+                # Segments are cut on the rung's fixed 2 s keyframes.
+                _run_ffmpeg([
+                    "-i", rung["path"], "-c", "copy", "-f", "hls",
+                    "-hls_time", "2", "-hls_playlist_type", "vod",
+                    "-hls_segment_type", "mpegts",
+                    "-hls_segment_filename",
+                    os.path.join(directory, f"{rung['height']}p_%03d.ts"),
+                    os.path.join(directory, playlist),
+                ])
+                variants.append(_hls_variant(directory, rung, playlist))
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as bundle:
+                bundle.writestr(
+                    "master.m3u8", build_master_playlist(variants))
+                for name in sorted(os.listdir(directory)):
+                    if name.endswith((".m3u8", ".ts")):
+                        bundle.write(os.path.join(directory, name), name)
             return buffer.getvalue()
     finally:
         os.unlink(source.name)
@@ -589,6 +678,9 @@ class FFmpegHandler(BaseHTTPRequestHandler):
                 content_type = "video/webm" if container == "webm" else "video/mp4"
             elif parsed.path == "/ladder":
                 output = run_ladder(content, values.get("codec", "h264"))
+                content_type = "application/zip"
+            elif parsed.path == "/hls":
+                output = run_hls(content)
                 content_type = "application/zip"
             elif parsed.path == "/video-info":
                 output = json.dumps(probe_video(content)).encode()
