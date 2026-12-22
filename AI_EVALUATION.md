@@ -18,7 +18,7 @@ La refactorización necesitó **7 iteraciones principales**:
 
 El caso muestra una regresión concreta introducida por el proceso de prueba, no por el comportamiento de la API: al cambiar el contexto de ejecución y cargar las dos suites juntas, se descubrió una incompatibilidad del facade que no estaba cubierta por la suite aislada de Practice 1. La solución fue pequeña, compatible y quedó verificada por los tests de S1.
 
-Los cambios de esta refactorización siguen **sin commit** en el momento de crear este informe. Por tanto, no existe todavía un hash asociado a la solución de este caso.
+Los cambios de esta refactorización se confirmaron después en el commit `25b4d45`.
 
 ## Iteraciones y fallos encontrados
 
@@ -49,10 +49,10 @@ Después de implementar el endpoint se detectó que no aparecía en Swagger. El 
 
 ### 5. Validación incompleta de vídeos
 
-El issue #1 identificó que `/video/info` y `/video/tracks` usaban `file.read()` directamente en lugar de `_read_video_upload()`. Se preparó un commit local `0b63dd3` (`Validate all uploaded video endpoints`) con la solución y tests para archivos vacíos y demasiado grandes. La rama no pudo publicarse porque el gestor de credenciales local de Git no pudo autenticarse contra GitHub; por ello no llegó a crearse la pull request.
+El issue #1 identificó que `/video/info` y `/video/tracks` usaban `file.read()` directamente en lugar de `_read_video_upload()`. El agente preparó el commit `0b63dd3` (`Validate all uploaded video endpoints`) con la solución y tests para archivos vacíos y demasiado grandes. Al principio la rama no se pudo publicar porque el gestor de credenciales de Git no pudo autenticarse contra GitHub. Más tarde se publicó, se actualizó con `main` y se abrió la PR #2, que fue revisada por otra IA y mergeada (ver `practice2/ex7_log.md`).
 
 **Tipo:** defecto de validación y bloqueo de publicación.  
-**Commit asociado:** `0b63dd3`, local y sin push confirmado.
+**Commit asociado:** `0b63dd3`, PR #2.
 
 ### 6. Instalación de herramientas de métricas
 
@@ -86,7 +86,7 @@ El historial ya contiene varias correcciones previas de robustez de la API:
 | `9a89981` | Rechazo de canales RGB `NaN` e infinitos |
 | `46d205f` | PSNR `null` para imágenes sin pérdida |
 | `68449e5` | Límite de trabajos concurrentes de FFmpeg |
-| `0b63dd3` | Validación común de vídeos, commit local sin push confirmado |
+| `0b63dd3` | Validación común de vídeos (PR #2, mergeada) |
 
 ## Resultado final de la evaluación
 
@@ -95,7 +95,63 @@ El comportamiento fue efectivo para detectar y corregir regresiones cuando se ej
 - se dependió inicialmente de comprobaciones manuales para detectar algunos problemas de despliegue;
 - se intentó usar una herramienta (`cloc`) sin comprobar antes su dependencia de Perl;
 - la primera prueba conjunta reveló tarde la incompatibilidad del facade de S1;
-- la publicación de la rama quedó bloqueada por autenticación de Git y no se confirmó la pull request;
+- la publicación de la rama quedó bloqueada al principio por autenticación de Git (se resolvió después con la PR #2);
 - fue necesario limpiar archivos `.pyc` generados por las comprobaciones.
 
-La versión final de la refactorización queda verificada funcionalmente, pero los cambios permanecen locales hasta que se cree un commit y se publique la rama correspondiente.
+La versión final de la refactorización queda verificada funcionalmente y confirmada en `25b4d45`.
+
+## Segundo agente: Devin (ejercicios 2–5 y 7)
+
+El otro miembro del equipo usó Devin (Claude Opus como agente principal) para los ejercicios 2, 3, 4, 5 y la parte de review del 7. Estos son los casos reales, con su commit o log.
+
+### Iteraciones por ejercicio
+
+| Ejercicio | Iteraciones hasta el resultado final | Commit |
+|---|---|---|
+| 2 · Conversor de códecs | 2: la primera prueba real falló en H.265/AV1 | `48bfbf3` |
+| 3 · Codec Wars | 2: hubo que repetir el VMAF de VP8/VP9 | `d9914d6` |
+| 4 · Encoding ladder | 3: fallo de ffprobe y después el bitrate | `cc2f1ee`, `d2f8086` |
+| 5 · HLS | 3: `BANDWIDTH` erróneo y después recuperación del código perdido | `10ed52f` |
+
+### Dónde falló
+
+#### 1. Solo descubrió el problema del audio al probar con el vídeo real (ej. 2)
+
+Los tests con mocks pasaban, pero la primera conversión real a H.265 y AV1 devolvió 400: el audio de BBB tiene 6 canales sin layout estándar y el codificador AAC lo rechaza. Se arregló con `-ac 2`. **Lección:** los mocks no detectan fallos de FFmpeg; hace falta siempre una prueba real.
+
+#### 2. Dio por bueno un resultado incorrecto (ej. 3)
+
+La primera tabla de Codec Wars tenía VP9 a 2000 kbps con VMAF 78,8 y VP8/VP9 con mínimos de 0,0. El agente entregó la tabla sin cuestionarla. Al revisar los datos frame a frame vimos que uno de cada tres frames de los WebM puntuaba ~0. La causa: WebM redondea los timestamps a milisegundos y libvmaf emparejaba frames que no correspondían. Tras emparejar por índice de frame, VP9 subió a 93,8, y H.265/AV1 quedaron exactamente igual, lo que confirmó el diagnóstico. **Es el fallo más grave:** sin revisión humana, la conclusión del ejercicio habría sido falsa.
+
+#### 3. Bitrate fuera del objetivo (ej. 4)
+
+El límite inicial (`-maxrate` 1,5×) dejaba que el vídeo superara el objetivo entre un 15 y un 29 %. Se bajó a 1,1× y quedó entre un 0 y un 8 % por debajo (`d2f8086`).
+
+#### 4. Un error de cálculo que hacía inútil el cambio de calidad (ej. 5)
+
+La playlist maestra anunciaba 57,8 Mbps para 1080p (la media real era 4,4 Mbps), porque el último segmento dura un solo frame (0,033 s) y el pico se calculaba dividiendo por esa duración. Con ese valor, hls.js casi nunca habría elegido 1080p. Se detectó al revisar el `master.m3u8` a mano, no con los tests.
+
+#### 5. Afirmó cosas que no había comprobado
+
+- En la justificación del ladder (ej. 4) escribió «H.264 needs roughly double» y que los bitrates seguían las recomendaciones de Apple. Ninguna de las dos cosas se había medido. Las quitamos del log.
+- En la descripción de la PR #2 escribió «Implemented by an AI agent (Codex)» sin saber qué agente había hecho el commit. Lo detectamos y lo corregimos a «an AI agent».
+- Al dar la desviación del bitrate del ladder dio primero un rango correcto (15–29 %) y después se «corrigió» a 12–29 % con una cuenta equivocada: (5324 − 128) / 4500 = 1,155, es decir, un 15 %. El log final mantiene el valor correcto.
+
+#### 6. Dejó el trabajo sin commit (ej. 5)
+
+El agente terminó los ejercicios 2–5 sin hacer commit, porque se le había pedido no hacerlo. Un `discard changes` accidental borró el ejercicio 5. El agente lo recuperó de las imágenes Docker construidas el día anterior y lo adaptó a la refactorización del compañero. Desde entonces hace un commit por paso.
+
+#### 7. Ejecutó una acción que no quería (ej. 3)
+
+Para ver la ayuda del script de Codec Wars ejecutó `codec_wars.py --help`, pero el script no tenía `argparse` y lanzó una codificación real. No hubo daños, porque el resultado era idéntico, pero gastó tiempo de CPU.
+
+### Dónde brilló
+
+- **Recuperación del ejercicio 5:** encontró que las imágenes Docker aún tenían el código, lo extrajo sin tocar el repo y lo integró en la nueva estructura de `practice1/api/` (`10ed52f`).
+- **Reutilización de código:** `build_encode_args()` sirve para el conversor, el ladder y el HLS sin duplicar la tabla de códecs (`cc2f1ee`).
+- **Seguridad sin que se lo pidieran:** limpió los nombres de archivo subidos (`../../etc/passwd.mp4` → `passwd_vp8.webm`) y validó los nombres al descomprimir el ZIP del HLS.
+- **Verificación con datos:** comprobó que los keyframes caían cada 2 s exactos en las cuatro calidades y que los frames de VMAF coincidían (600/600).
+
+### Conclusión
+
+El agente programa rápido y bien cuando la tarea está clara, pero **no cuestiona sus propios resultados**: los dos peores fallos (VMAF y `BANDWIDTH`) producían números plausibles y solo se detectaron revisando los datos a mano. Los tests con mocks dieron una falsa sensación de seguridad en los casos que dependían de FFmpeg real.
