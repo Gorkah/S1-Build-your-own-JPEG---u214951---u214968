@@ -7,6 +7,7 @@ services:
       FFMPEG_SERVICE_URL: http://ffmpeg:8081
     volumes:
       - ../S2:/app/S2:ro
+      - streams:/app/streams
     ports:
       - "8000:8000"
     depends_on:
@@ -35,3 +36,6 @@ services:
         limits:
           cpus: "2"
           memory: 2g
+
+volumes:
+  streams:

@@ -1,43 +1,33 @@
-# P2 · Frontend for the video API
+# P2 · Exercise 5: Stream it
 
 ## Task
 
-> Create a web frontend for the FastAPI video API. The user must be able to upload a video, choose a codec or an encoding ladder, see progress, and inspect the final result with the selected parameters. Create all necessary files in `practice2/`.
+> /p2-endpoint Exercise 5 – Stream it. Create POST /video/hls that encodes the ladder of exercise 4 and packages it as HLS with a master playlist, reusing the ladder code. Serve the result from the API and add a web player page that plays it and shows which quality is playing, so we can record it switching. Add tests and save the log in practice2/ex5_log.md.
 
-## Implementation
+## What the agent did
 
-- Frontend: React + Vite in `practice2/frontend/`.
-- Single-codec mode calls `POST /video/convert` with `codec` and `bitrate`.
-- Ladder mode calls `POST /video/ladder` with `codec`.
-- `XMLHttpRequest.upload.onprogress` reports the real browser upload percentage.
-- FFmpeg processing is represented as an indeterminate processing state because the current API returns only when the backend job completes and does not expose a job-progress endpoint.
-- Successful video responses are previewed in a `<video>` element and can be downloaded. Ladder responses are downloadable ZIP files.
-- `practice1/practice1.py` now allows the local Vite origins through CORS: `http://localhost:5173` and `http://127.0.0.1:5173`.
+- Adapter (`ffmpeg/server.py`): the per-rung encoding moved into `_encode_ladder()`, shared by `run_ladder` (ZIP output unchanged) and the new `run_hls`. `run_hls` is H.264 only: it re-packages each rung with stream copy into ~2 s `.ts` segments (`-f hls -hls_time 2 -hls_playlist_type vod`, one `{h}p.m3u8` per rung) and builds `master.m3u8` with the pure function `build_master_playlist()` (`BANDWIDTH` = peak segment bits/s, `AVERAGE-BANDWIDTH` = average, `RESOLUTION`, `CODECS` from the rung's profile/level). Returns everything as a ZIP. Route `/hls`.
+- API (`practice1.py` + `api/`): `POST /video/hls` receives the video, calls the adapter, and extracts the ZIP into `streams/<uuid>/` — only flat `.m3u8`/`.ts` members are accepted (`api/streams.py`, path traversal or other extensions → 502), size-capped at 1 GB. It returns `master_url`, `player_url` and the variants. The directory is served at `/streams` via `StaticFiles`, and `GET /player` serves [`static/player.html`](../practice1/static/player.html).
+- Player: plain page using `hls.js@1.5.20` (jsdelivr). It shows a big overlay with the rendition currently playing ("Playing: 720p · 2.6 Mbps"), a switch event log, per-quality buttons and a "Cap bandwidth" selector (`autoLevelCapping`) to demo switching without a slow network.
+- `streams/` is a named Docker volume; `.m3u8` is served as `application/vnd.apple.mpegurl` and `.ts` as `video/mp2t` (registered explicitly, Windows' mimetypes lacks them).
 
-## Run
+## What had to be fixed
 
-Terminal 1:
+- The one-frame tail segment (0.033 s, keyframe forced at t=20 s) inflated `BANDWIDTH` up to 57.8 Mbps — hls.js would never auto-pick the top rungs. The peak is now computed only over segments of 1 s or more.
+- Windows' mimetypes registry does not know `.m3u8`/`.ts`; the types are registered explicitly.
+- Uncommitted work was lost with a `discard changes`; it was recovered from the Docker images built the day before and ported onto the refactored API.
 
-```powershell
-cd practice1
-docker compose up --build
-```
+## Results
 
-Terminal 2:
+- Tests: **93 passed, 98 % coverage** (local) · **88 passed, 4 skipped** (Docker).
+- Real request with 20 s of BBB: `POST /video/hls` → **200 in 58 s**.
+- `ffprobe http://localhost:8000/streams/<id>/master.m3u8` lists **4 programs**; segment playlists are VOD with 2 s `EXTINF`s; `BANDWIDTH` peaks are 1.3–1.4× the averages (6.2/3.7/1.8/1.1 Mbps); master copy in [`ex5/master.m3u8`](ex5/master.m3u8).
+- Player for the real stream: `http://localhost:8000/player?src=/streams/0730669c12814ef6b42ecae54722e648/master.m3u8`
 
-```powershell
-cd practice2/frontend
-npm install
-npm run dev
-```
+## How to record the GIF
 
-Open `http://localhost:5173`.
+1. Open the player URL above in a browser and press play.
+2. Use the "Cap bandwidth" select (or the quality buttons) to force a lower level; the overlay shows the switch (e.g. "Playing: 1080p" → "Playing: 360p") and it is logged with a timestamp.
+3. Record with ScreenToGif or Xbox Game Bar (Win+Alt+R) and save it as `practice2/ex5/quality_switch.gif`.
 
-## Verification
-
-- `npm install`: completed successfully; 20 packages installed and npm reported 0 vulnerabilities.
-- `npm run build`: passed with Vite 8.4.5.
-- `npm run preview -- --host 127.0.0.1`: served the built app with HTTP 200 on port 4173.
-- `docker compose config`: passed.
-- Python syntax compilation for the modified API and FFmpeg adapter: passed using a writable external pycache directory.
-- Host-side Python API tests were not run because the host interpreter does not have FastAPI installed; the API image installs the pinned dependencies from `practice1/requirements.txt`.
+Recording: _TODO_ (`practice2/ex5/quality_switch.gif`)

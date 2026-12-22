@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-import io
 import logging
-import math
+import mimetypes
 import os
 import re
+import shutil
 import sys
+import uuid
+import zipfile
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -16,16 +18,26 @@ import numpy as np
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
-from pydantic import BaseModel, Field, field_validator
+from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
-S1_DIR = next(
-    candidate for candidate in (
-        Path(__file__).resolve().parent / "S1",
-        Path(__file__).resolve().parents[1] / "S1",
-    ) if (candidate / "services").exists()
+from api.images import to_png
+from api.models import FFmpegHealthResponse, RGBRequest, RGBResponse
+from api.settings import (
+    DEFAULT_FFMPEG_URL,
+    DEFAULT_MAX_PIXELS,
+    DEFAULT_MAX_UPLOAD_BYTES,
+    DEFAULT_MAX_VIDEO_UPLOAD_BYTES,
+    cors_origins,
+    find_s1_dir,
+    find_video,
+    streams_dir,
 )
+from api.streams import extract_hls_bundle
+from api.uploads import read_image, read_image_upload, read_video_upload, safe_stem
+
+S1_DIR = find_s1_dir(__file__)
 if str(S1_DIR) not in sys.path:
     sys.path.insert(0, str(S1_DIR))
 from services.jpeg_image_codec import JPEGImageCodec  # noqa: E402
@@ -33,107 +45,60 @@ from services.jpeg_image_codec import JPEGImageCodec  # noqa: E402
 app = FastAPI(title="S1 Practice 1 API", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        origin.strip()
-        for origin in os.getenv(
-            "FRONTEND_ORIGINS",
-            "http://localhost:5173,http://127.0.0.1:5173",
-        ).split(",")
-        if origin.strip()
-    ],
+    allow_origins=cors_origins(),
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 logger = logging.getLogger(__name__)
-FFMPEG_SERVICE_URL = os.getenv("FFMPEG_SERVICE_URL", "http://ffmpeg:8081")
-VIDEO_NAME = "bbb_sunflower_1080p_30fps_normal.mp4"
-MAX_UPLOAD_BYTES = 20 * 1024 * 1024
-MAX_VIDEO_UPLOAD_BYTES = 200 * 1024 * 1024
-MAX_PIXELS = 4096 * 4096
+FFMPEG_SERVICE_URL = os.getenv("FFMPEG_SERVICE_URL", DEFAULT_FFMPEG_URL)
+MAX_UPLOAD_BYTES = DEFAULT_MAX_UPLOAD_BYTES
+MAX_VIDEO_UPLOAD_BYTES = DEFAULT_MAX_VIDEO_UPLOAD_BYTES
+MAX_PIXELS = DEFAULT_MAX_PIXELS
 MAX_FFMPEG_JOBS = int(os.getenv("MAX_FFMPEG_JOBS", "4"))
 FFMPEG_SLOTS = asyncio.Semaphore(MAX_FFMPEG_JOBS)
-VIDEO_PATH = next(
-    (candidate for candidate in (
-        Path(__file__).resolve().parent / "S2" / VIDEO_NAME,
-        Path(__file__).resolve().parents[1] / "S2" / VIDEO_NAME,
-    ) if candidate.exists()),
-    None,
-)
-
-
-class RGBRequest(BaseModel):
-    rgb: list[Annotated[float, Field(ge=0, le=255, allow_inf_nan=False)]] = Field(
-        ..., min_length=3, max_length=3
-    )
-
-    @field_validator("rgb", mode="before")
-    @classmethod
-    def _finite_channels(cls, value):
-        # Field constraints reject NaN/inf too, but their 422 payload embeds the
-        # offending input and can't be JSON-serialized -> raise HTTPException first.
-        if isinstance(value, list) and any(
-            not isinstance(v, (int, float)) or not math.isfinite(v) for v in value
-        ):
-            raise HTTPException(
-                status_code=422, detail="RGB values must be finite numbers between 0 and 255"
-            )
-        return value
-
-
-class RGBResponse(BaseModel):
-    yuv: list[float]
-
-
-class FFmpegHealthResponse(BaseModel):
-    status: Literal["ok"]
-    codecs: list[str] = Field(min_length=1)
+VIDEO_PATH = find_video(__file__)
+# HLS bundles produced by /video/hls are unpacked here and served statically.
+STREAMS_DIR = streams_dir(__file__)
+# Windows' mimetypes registry does not always know the HLS types.
+mimetypes.add_type("application/vnd.apple.mpegurl", ".m3u8")
+mimetypes.add_type("video/mp2t", ".ts")
 
 
 def _read_image(content: bytes) -> Image.Image:
-    try:
-        image = Image.open(io.BytesIO(content))
-        if image.width * image.height > MAX_PIXELS:
-            raise HTTPException(status_code=413, detail="Image too large")
-        image.load()
-        return image
-    except Image.DecompressionBombError as exc:
-        raise HTTPException(status_code=413, detail="Image too large") from exc
-    except (OSError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail="The uploaded file is not a valid image") from exc
+    return read_image(content, MAX_PIXELS)
 
 
 def _to_png(image: Image.Image) -> bytes:
-    output = io.BytesIO()
-    image.save(output, format="PNG")
-    return output.getvalue()
+    return to_png(image)
 
 
 async def _read_upload(file: UploadFile) -> bytes:
-    content = await file.read(MAX_UPLOAD_BYTES + 1)
-    if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="File too large")
-    _read_image(content)
-    return content
+    return await read_image_upload(file, MAX_UPLOAD_BYTES, MAX_PIXELS)
 
 
 async def _read_video_upload(file: UploadFile) -> bytes:
-    content = await file.read(MAX_VIDEO_UPLOAD_BYTES + 1)
-    if len(content) > MAX_VIDEO_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="File too large")
-    if not content:
-        raise HTTPException(status_code=400, detail="The uploaded file is empty")
-    return content
+    return await read_video_upload(file, MAX_VIDEO_UPLOAD_BYTES)
 
 
 def _safe_stem(filename: str | None) -> str:
-    # The uploaded filename is attacker-controlled: keep a short, safe stem.
-    return re.sub(r"[^A-Za-z0-9_-]", "", Path(filename or "").stem)[:50] or "video"
+    return safe_stem(filename)
 
 
 async def _ffmpeg_transform(
     path: str, content: bytes, params: dict[str, str], timeout: float = 30.0
 ) -> bytes:
+    return await _ffmpeg_request(path, content, params, timeout=timeout)
+
+
+async def _ffmpeg_request(
+    path: str,
+    content: bytes,
+    params: dict[str, str],
+    *,
+    timeout: float,
+    as_json: bool = False,
+):
     if FFMPEG_SLOTS.locked():
         raise HTTPException(status_code=503, detail="Server busy, try again later")
     async with FFMPEG_SLOTS:
@@ -145,30 +110,7 @@ async def _ffmpeg_transform(
                     params=params,
                 )
                 response.raise_for_status()
-                return response.content
-        except httpx.HTTPStatusError as exc:
-            logger.warning("FFmpeg %s rejected the request: %s", path, exc)
-            if exc.response.status_code < 500:
-                raise HTTPException(status_code=400, detail="FFmpeg could not process the input") from exc
-            raise HTTPException(status_code=502, detail="FFmpeg service unavailable") from exc
-        except httpx.HTTPError as exc:
-            logger.warning("FFmpeg %s failed: %s", path, exc)
-            raise HTTPException(status_code=502, detail="FFmpeg service unavailable") from exc
-
-
-async def _ffmpeg_json(path: str, content: bytes, params: dict[str, str]) -> dict:
-    if FFMPEG_SLOTS.locked():
-        raise HTTPException(status_code=503, detail="Server busy, try again later")
-    async with FFMPEG_SLOTS:
-        try:
-            async with httpx.AsyncClient(timeout=120.0) as client:
-                response = await client.post(
-                    f"{FFMPEG_SERVICE_URL}{path}",
-                    content=content,
-                    params=params,
-                )
-                response.raise_for_status()
-                return response.json()
+                return response.json() if as_json else response.content
         except httpx.HTTPStatusError as exc:
             logger.warning("FFmpeg %s rejected the request: %s", path, exc)
             if exc.response.status_code < 500:
@@ -177,6 +119,10 @@ async def _ffmpeg_json(path: str, content: bytes, params: dict[str, str]) -> dic
         except (httpx.HTTPError, ValueError) as exc:
             logger.warning("FFmpeg %s failed: %s", path, exc)
             raise HTTPException(status_code=502, detail="FFmpeg service unavailable") from exc
+
+
+async def _ffmpeg_json(path: str, content: bytes, params: dict[str, str]) -> dict:
+    return await _ffmpeg_request(path, content, params, timeout=120.0, as_json=True)
 
 
 @app.get("/health")
@@ -407,6 +353,39 @@ async def video_ladder(
     )
 
 
+@app.post("/video/hls")
+async def video_hls(file: Annotated[UploadFile, File(...)]):
+    content = await _read_video_upload(file)
+    bundle = await _ffmpeg_transform("/hls", content, {}, timeout=1800.0)
+    stream_id = uuid.uuid4().hex
+    destination = STREAMS_DIR / stream_id
+    try:
+        extract_hls_bundle(bundle, destination)
+        if not (destination / "master.m3u8").exists():
+            raise ValueError("Stream bundle has no master.m3u8")
+    except (ValueError, zipfile.BadZipFile):
+        shutil.rmtree(destination, ignore_errors=True)
+        raise HTTPException(status_code=502, detail="Invalid stream bundle")
+    master = (destination / "master.m3u8").read_text()
+    variants = [
+        {"resolution": resolution, "uri": uri}
+        for resolution, uri in re.findall(
+            r"#EXT-X-STREAM-INF:[^\n]*RESOLUTION=(\d+x\d+)[^\n]*\n([^\n]+)",
+            master)
+    ]
+    return {
+        "id": stream_id,
+        "master_url": f"/streams/{stream_id}/master.m3u8",
+        "player_url": f"/player?src=/streams/{stream_id}/master.m3u8",
+        "variants": variants,
+    }
+
+
+@app.get("/player", response_class=FileResponse)
+async def player():
+    return FileResponse(Path(__file__).resolve().parent / "static" / "player.html")
+
+
 @app.post("/video/bbb-container", response_class=Response)
 async def bbb_container():
     if VIDEO_PATH is None:
@@ -417,3 +396,9 @@ async def bbb_container():
         media_type="video/mp4",
         headers={"Content-Disposition": 'attachment; filename="bbb_20s_4tracks.mp4"'},
     )
+
+
+# Static mount for the HLS bundles produced by /video/hls.
+STREAMS_DIR.mkdir(parents=True, exist_ok=True)
+streams_app = StaticFiles(directory=str(STREAMS_DIR))
+app.mount("/streams", streams_app, name="streams")
